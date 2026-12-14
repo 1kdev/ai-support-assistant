@@ -1,0 +1,25 @@
+{
+  "_help": "Проекты и группы. Правится здесь или в интерфейсе: Настройки → Тексты → «Проекты». Группа = общая база знаний kb/<kb>, правила rules/*_<группа>.md и шаблоны scripts/<группа>.csv. Проект = пункт в выпадающем списке.",
+  "groups": {
+    "nestly": {
+      "title": "Nestly",
+      "kb": "nestly.md",
+      "words": ["nestly"]
+    },
+    "apps": {
+      "title": "Pebble Labs apps",
+      "kb": "apps.md",
+      "words": ["pebble", "apps"],
+      "kb_common": ["ОБЩЕЕ"]
+    }
+  },
+  "projects": [
+    {"name": "Nestly", "group": "nestly", "platform": "", "detect": ["nestly", "thermostat", "термостат", "smart\\s*plug", "розетк", "\\bhub\\b", "хаб"]},
+    {"name": "StepUp", "group": "apps", "platform": "", "detect": ["step\\s*up", "шаг", "\\bsteps?\\b", "pedometer"]},
+    {"name": "SleepWell", "group": "apps", "platform": "", "detect": ["sleep\\s*well", "\\bsleep\\b", "сон", "сна"]},
+    {"name": "FocusFlow", "group": "apps", "platform": "", "detect": ["focus\\s*flow", "pomodoro", "помодоро", "таймер"]}
+  ],
+  "platforms": {},
+  "platform_aliases": {},
+  "services": ["Google Fit", "Apple Health", "Google Play", "App Store"]
+}
