@@ -1,0 +1,22 @@
+# секреты и данные работы
+.env
+.env.*
+!.env.example
+data/
+backups/
+output/
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# система и редакторы
+.DS_Store
+.idea/
+.vscode/
