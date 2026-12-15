@@ -1265,7 +1265,7 @@ function mSheet({ title, quote, sections }) {
   return close;
 }
 
-// окна (чат, учёба, ассистент): на телефоне вместо ряда вкладок одна кнопка; в листе: новое окно, список, удаление
+// окна (чат, ассистент): на телефоне вместо ряда вкладок одна кнопка; в листе: новое окно, список, удаление
 function winPicker(tabsId, title, newLabel) {
   const tabs = $(tabsId); if (!tabs) return;
   const btn = el("button", "m-pick m-only"); btn.type = "button";
@@ -2216,7 +2216,7 @@ const PURPOSES = {
   main: ["Основная модель", "Отвечает клиентам в чате и в письмах. Важны качество и скорость ответа."],
   fast: ["Служебная модель", "Определяет язык и переводит. Нужна самая дешёвая и быстрая."],
   vision: ["Модель для скриншотов", "Читает картинки. Показаны только модели, которые понимают изображения."],
-  study: ["Модель для учёбы", "Наставник, задачи, тесты и идеи проектов."],
+  study: ["Модель ассистента", "Отвечает в разделе «Ассистент»."],
 };
 const recKey = (purpose) => (purpose === "fallback" ? "main" : purpose);
 function openPicker(field, purpose, opts) {
@@ -3769,7 +3769,7 @@ async function loadBackupPane() {
   let d;
   try { d = await api("GET", "/api/backups"); } catch (e) { body.replaceChildren(el("div", "notice err", e.message)); return; }
   body.replaceChildren();
-  const make = psec("Копии", "В копию попадают данные (кэш ответов, история окон, настройки, учёба) и ваши тексты: rules, kb, examples, scripts. Ключи из .env не копируются никогда. Лежат копии в папке backups рядом с проектом.");
+  const make = psec("Копии", "В копию попадают данные (кэш ответов, история окон, настройки) и ваши тексты: rules, kb, examples, scripts. Ключи из .env не копируются никогда. Лежат копии в папке backups рядом с проектом.");
   make.append(pbtn("Создать копию сейчас", "archive", async (e) => {
     const b = e.currentTarget; b.disabled = true;
     try { const r = await api("POST", "/api/backups", {}); toast("Копия создана: " + r.backup.files + " файлов, " + kb(r.backup.size), { kind: "ok", target: { settings: "backup" } }); loadBackupPane(); }
