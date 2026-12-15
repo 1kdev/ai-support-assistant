@@ -1,0 +1,123 @@
+"""Отчёт по обращениям: какие темы встречаются чаще всего и на какие вопросы модель не нашла ответа («НЕ_ЗНАЮ»).
+
+Всё берётся из локальной истории окон (data/chat_log.json). Темы старых записей можно проставить кнопкой «Разметить
+старые обращения»: это недорогие запросы служебной модели.
+"""
+import json
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+
+import config
+from support import chat_log, prompt_builder, stats_log, topic
+
+GAPS_FILE = config.DATA_DIR / "gaps.json"
+_lock = threading.Lock()
+
+
+def _load():
+    try:
+        with open(GAPS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data.get("resolved"), list):
+            return data
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {"resolved": []}
+
+
+def _save(data):
+    data["resolved"] = data["resolved"][-3000:]
+    tmp = str(GAPS_FILE) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, GAPS_FILE)
+
+
+def _time(text):
+    try:
+        return datetime.strptime(text or "", "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+
+
+def _rows(days):
+    """Записи за последние days дней и за такой же период перед ними (days=0: за всё время)."""
+    now = datetime.now()
+    start = now - timedelta(days=days) if days else None
+    before = start - timedelta(days=days) if days else None
+    cur, prev = [], []
+    for entry in stats_log.all_items():
+        mode, chat = entry.get("mode", "chat"), {"id": entry.get("chat", "")}
+        t = _time(entry.get("time"))
+        if t is None:
+            continue
+        if start is None or t >= start:
+            cur.append((mode, chat, entry, t))
+        elif before is not None and t >= before:
+            prev.append((mode, chat, entry, t))
+    return cur, prev
+
+
+def topics(days=30):
+    cur, prev = _rows(days)
+    count = lambda rows: {k: sum(1 for r in rows if (r[2].get("topic") or "").strip().lower() == k) for k in {(r[2].get("topic") or "").strip().lower() for r in rows}}
+    now, before = count(cur), count(prev)
+    total = len(cur)
+    untagged = now.get("", 0)
+    top = sorted(((k, n) for k, n in now.items() if k), key=lambda x: -x[1])[:15]
+    by_project = {}
+    sources = {"model": 0, "cache": 0, "unknown": 0}
+    for _, _, e, _ in cur:
+        by_project[e.get("project") or "—"] = by_project.get(e.get("project") or "—", 0) + 1
+        sources[e.get("source", "model")] = sources.get(e.get("source", "model"), 0) + 1
+    return {
+        "days": days, "total": total, "tagged": total - untagged, "untagged": untagged, "sources": sources,
+        "rows": [{"topic": k, "title": topic.title(k), "count": n, "share": round(100 * n / total) if total else 0, "prev": before.get(k, 0)} for k, n in top],
+        "projects": sorted(({"project": p, "count": n} for p, n in by_project.items()), key=lambda r: -r["count"])[:10],
+    }
+
+
+def gaps(days=30):
+    """Вопросы, на которые модель ответила «НЕ_ЗНАЮ» и которые вы ещё не закрыли."""
+    with _lock:
+        resolved = set(_load()["resolved"])
+    cur, _ = _rows(days)
+    items = []
+    for mode, chat, e, t in cur:
+        if e.get("source") == "unknown" and e["id"] not in resolved:
+            question, note = prompt_builder.split_operator_note(e.get("question", ""))
+            items.append({"id": e["id"], "mode": mode, "chat": chat["id"], "project": e.get("project", ""), "time": e.get("time", ""),
+                          "question": (question or e.get("question", ""))[:600], "topic": e.get("topic", "")})
+    items.sort(key=lambda i: i["time"], reverse=True)
+    groups = {}
+    for i in items:
+        groups.setdefault(i["topic"] or "без темы", []).append(i["id"])
+    return {"items": items, "groups": sorted(({"topic": t, "title": topic.title(t), "count": len(v)} for t, v in groups.items()), key=lambda g: -g["count"])}
+
+
+def resolve(entry_ids):
+    with _lock:
+        data = _load()
+        data["resolved"] = list(dict.fromkeys(data["resolved"] + [i for i in entry_ids if isinstance(i, str)]))
+        _save(data)
+    return len(entry_ids)
+
+
+def backfill(limit=60):
+    """Проставляет темы записям без темы (новые первыми). Возвращает {"done", "remaining", "tokens"}."""
+    todo = [(e["id"], prompt_builder.split_operator_note(e.get("question", ""))[0] or e.get("question", ""))
+            for e in stats_log.all_items() if not e.get("topic") and e.get("question")]
+    todo.reverse()
+    batch = todo[:limit]
+    mapping, total = {}, {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0, "cost": 0.0}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for (eid, _), (name, tokens) in zip(batch, pool.map(lambda x: topic.detect(x[1]), batch)):
+            if name:
+                mapping[eid] = name
+            if tokens:
+                total = {k: total[k] + tokens[k] for k in total}
+    chat_log.set_topics(mapping)
+    done = stats_log.set_topics(mapping)
+    return {"done": done, "remaining": max(0, len(todo) - len(batch)) + (len(batch) - done), "tokens": total}
