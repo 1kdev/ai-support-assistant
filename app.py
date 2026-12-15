@@ -1071,7 +1071,7 @@ def api_chatlog_new(mode):
     body = request.get_json(silent=True) or {}
     project = body.get("project") if body.get("project") in projects.PROJECTS else ""
     after = body.get("after") if isinstance(body.get("after"), str) else None
-    return jsonify(chat_meta.decorate(chat_log.new_chat(mode, project, after, "b" if body.get("pane") == "b" else "")))
+    return jsonify(chat_meta.decorate(chat_log.new_chat(mode, project, after)))
 
 
 @app.delete("/api/chatlog/<mode>/chat/<chat_id>")

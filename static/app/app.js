@@ -805,19 +805,7 @@ function lgHideResult() {
   shownKey = null;
 }
 
-// В режиме «Два окна» у каждой половины свои окна (вкладки): сервер хранит общий список, а половина показывает только свои.
-const myPane = () => (document.documentElement.classList.contains("embed") ? "b" : "");
 function lgApply(mode, d) {
-  const mine = d.chats.filter((c) => (c.pane || "") === myPane());
-  const cur = d.chats.find((c) => c.id === d.current);
-  if (cur && (cur.pane || "") !== myPane()) {          // сервер вернул окно соседней половины: остаёмся у своих
-    const prev = lg[mode] && mine.find((c) => c.id === lg[mode].current);
-    const keep = prev || mine[0];
-    if (keep) lgLoad(keep.id, mode);
-    else api("POST", "/api/chatlog/" + mode + "/chat", { project: $("project").value, pane: myPane() }).then((n) => lgApply(mode, n)).catch((e) => showError(e.message));
-    return;
-  }
-  d = { ...d, chats: mine };
   lg[mode] = d;
   if (mode !== state.mode) return;   // пока грузилось, оператор мог переключить вкладку
   winShow(); modeMarks();
@@ -902,7 +890,7 @@ function lgTabsRender() {
   add.onclick = async () => {
     // новая вкладка встаёт справа от открытой и получает тот проект, что выбран сейчас
     const cur = lg[state.mode] && lg[state.mode].current;
-    try { lgVisible = 30; lgApply(state.mode, await api("POST", "/api/chatlog/" + state.mode + "/chat", { project: $("project").value, after: cur, pane: myPane() })); $("question").focus(); }
+    try { lgVisible = 30; lgApply(state.mode, await api("POST", "/api/chatlog/" + state.mode + "/chat", { project: $("project").value, after: cur })); $("question").focus(); }
     catch (e) { showError(e.message); }
   };
   box.replaceChildren(...tabs, add);
@@ -3831,6 +3819,27 @@ async function goTo(target) {
     showView(target.view);
   }
 }
+// Всплывающие уведомления: не больше трёх, каждое живёт 3 секунды. Срок считается по часам, а не только таймером:
+// в неактивной вкладке браузер притормаживает таймеры, поэтому при возврате на вкладку просроченные убираются сразу.
+const TOAST_TTL = 3000, TOAST_MAX = 3;
+function toastClose(t, instant) {
+  if (!t.isConnected || t.classList.contains("out")) return;
+  if (instant || document.hidden) { t.remove(); toastLayout(); return; }
+  t.style.height = t.offsetHeight + "px";
+  void t.offsetHeight;                                  // зафиксировать высоту, чтобы карточка плавно схлопнулась
+  t.classList.add("out"); t._outAt = Date.now();
+  setTimeout(() => { t.remove(); toastLayout(); }, 220);
+}
+function toastSweep() {
+  const now = Date.now();
+  document.querySelectorAll("#toasts .toast").forEach((t) => {
+    if (t.classList.contains("out")) { if (now - t._outAt > 400) { t.remove(); toastLayout(); } return; }
+    if (!t._hover && t._until <= now) toastClose(t, now - t._until > 600);   // давно просрочено (вкладка была неактивна): убрать сразу
+  });
+}
+setInterval(toastSweep, 250);
+document.addEventListener("visibilitychange", toastSweep);
+window.addEventListener("focus", toastSweep);
 function toast(text, opts) {
   opts = opts || {};
   const box = $("toasts"), kind = opts.kind || "info";
@@ -3840,36 +3849,58 @@ function toast(text, opts) {
   if (opts.target) body.append(el("div", "toast-go", opts.go || "Нажмите, чтобы открыть"));
   const x = el("button", "toast-x", "×"); x.type = "button"; x.setAttribute("aria-label", "Закрыть");
   t.append(ico, body, x);
-  let timer = null;
-  const close = () => { clearTimeout(timer); t.classList.add("out"); setTimeout(() => t.remove(), 220); };
-  const arm = () => { clearTimeout(timer); timer = setTimeout(close, opts.ttl || 5000); };
-  t.onmouseenter = () => clearTimeout(timer);
-  t.onmouseleave = arm;
-  x.onclick = (e) => { e.stopPropagation(); close(); };
-  t.onclick = () => { if (opts.target) goTo(opts.target); close(); };
+  t._until = Date.now() + (opts.ttl || TOAST_TTL);
+  t.onmouseenter = () => { t._hover = true; };
+  t.onmouseleave = () => { t._hover = false; t._until = Math.max(t._until, Date.now() + 1500); };
+  x.onclick = (e) => { e.stopPropagation(); toastClose(t); };
+  t.onclick = () => { if (opts.target) goTo(opts.target); toastClose(t); };
   if (!opts.noLog) notifAdd(text, kind, opts.target, opts.icon);
-  notifAnchor();
   box.append(t);
-  while (box.children.length > 4) box.firstChild.remove();
-  notifAnchor();
-  arm();
+  const live = [...box.querySelectorAll(".toast:not(.out)")], max = matchMedia("(max-width: 760px)").matches ? 1 : TOAST_MAX;   // на телефоне одно
+  live.slice(0, Math.max(0, live.length - max)).forEach((o) => toastClose(o, max === 1));   // лишние (самые старые) уходят
+  toastLayout();
 }
-// уведомления и центр выезжают прямо у кнопки «Уведомления»: справа от неё (боковое меню) или под ней (меню сверху)
-function notifAnchor() {
-  const b = $("nav-notif"), r = b.getBoundingClientRect(), W = 370, gap = 14;
-  const side = r.right + gap + 300 < window.innerWidth && r.width < window.innerWidth * 0.6 && b.parentElement.scrollWidth <= b.parentElement.clientWidth + 2 && r.height < 80 && r.left < window.innerWidth / 2 ? "right" : "below";
-  for (const [node, w] of [[$("toasts"), Math.min(W, window.innerWidth - 36)], [$("notif-panel"), Math.min(400, window.innerWidth - 36)]]) {
-    node.dataset.side = side;
-    if (side === "right") {
-      const top = Math.max(8, Math.min(r.top + r.height / 2 - 30, window.innerHeight - (node.offsetHeight || 0) - 8));   // кнопка внизу полосы: окно не уходит за нижний край
-      node.style.left = Math.round(r.right + gap) + "px"; node.style.top = Math.round(top) + "px"; node.style.right = "auto"; node.style.bottom = "auto";
-      node.style.setProperty("--ay", Math.round(r.top + r.height / 2 - top - 7) + "px");
-    } else {
-      const left = Math.min(Math.max(8, r.left + r.width / 2 - 40), window.innerWidth - w - 8);
-      node.style.left = Math.round(left) + "px"; node.style.top = Math.round(r.bottom + gap) + "px"; node.style.right = "auto"; node.style.bottom = "auto";
-      node.style.setProperty("--ax", Math.round(r.left + r.width / 2 - left - 7) + "px");
-    }
+// Стопка уведомлений растёт от кнопки «Уведомления»: самое новое стоит напротив кнопки, его «пипка» указывает на неё
+function notifSide(r) {
+  const b = $("nav-notif");
+  return r.right + 14 + 300 < window.innerWidth && r.width < window.innerWidth * 0.6 && b.parentElement.scrollWidth <= b.parentElement.clientWidth + 2 && r.height < 80 && r.left < window.innerWidth / 2 ? "right" : "below";
+}
+function toastLayout() {
+  const box = $("toasts"), b = $("nav-notif");
+  if (!box || !b) return;
+  const r = b.getBoundingClientRect(), gap = 14, side = notifSide(r);
+  const live = [...box.querySelectorAll(".toast")];
+  live.forEach((t) => t.classList.remove("tip"));
+  const newest = [...box.querySelectorAll(".toast:not(.out)")].pop();
+  box.dataset.side = side;
+  if (!newest) return;
+  newest.classList.add("tip");
+  const h = newest.offsetHeight, cy = r.top + r.height / 2;
+  if (side === "right") {
+    const bottom = Math.max(8, Math.min(window.innerHeight - (cy + h / 2), window.innerHeight - h - 8));
+    box.style.left = Math.round(r.right + gap) + "px"; box.style.right = "auto"; box.style.top = "auto"; box.style.bottom = Math.round(bottom) + "px";
+    const top = window.innerHeight - bottom - h;
+    newest.style.setProperty("--ay", Math.round(Math.max(10, Math.min(cy - top - 7, h - 24))) + "px");
+  } else {
+    const w = Math.min(370, window.innerWidth - 36), left = Math.min(Math.max(8, r.left + r.width / 2 - 40), window.innerWidth - w - 8);
+    box.style.left = Math.round(left) + "px"; box.style.top = Math.round(r.bottom + gap) + "px"; box.style.right = "auto"; box.style.bottom = "auto";
+    newest.style.setProperty("--ax", Math.round(r.left + r.width / 2 - left - 7) + "px");
   }
+}
+// центр уведомлений выезжает у кнопки «Уведомления»: справа от неё (боковое меню) или под ней (меню сверху)
+function notifAnchor() {
+  const b = $("nav-notif"), r = b.getBoundingClientRect(), gap = 14, side = notifSide(r), node = $("notif-panel"), w = Math.min(400, window.innerWidth - 36);
+  node.dataset.side = side;
+  if (side === "right") {
+    const top = Math.max(8, Math.min(r.top + r.height / 2 - 30, window.innerHeight - (node.offsetHeight || 0) - 8));   // кнопка внизу полосы: окно не уходит за нижний край
+    node.style.left = Math.round(r.right + gap) + "px"; node.style.top = Math.round(top) + "px"; node.style.right = "auto"; node.style.bottom = "auto";
+    node.style.setProperty("--ay", Math.round(r.top + r.height / 2 - top - 7) + "px");
+  } else {
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - 40), window.innerWidth - w - 8);
+    node.style.left = Math.round(left) + "px"; node.style.top = Math.round(r.bottom + gap) + "px"; node.style.right = "auto"; node.style.bottom = "auto";
+    node.style.setProperty("--ax", Math.round(r.left + r.width / 2 - left - 7) + "px");
+  }
+  toastLayout();
 }
 window.addEventListener("resize", notifAnchor);
 // центр уведомлений: все всплывавшие уведомления остаются здесь (последние 50, хранятся в браузере)
@@ -3912,7 +3943,6 @@ notifBadge();
 let lastEvent = 0, firstEvents = true;
 try { lastEvent = Number(sessionStorage.getItem("lastEvent") || 0); firstEvents = !lastEvent; } catch (e) {}   // перезагрузка страницы не показывает те же уведомления снова
 async function pollEvents() {
-  if (document.documentElement.classList.contains("embed")) return;     // во втором окне уведомления показывает только главное
   try {
     const d = await api("GET", "/api/events?since=" + lastEvent);
     const now = Date.now() / 1000;
@@ -4145,23 +4175,9 @@ const lastScored = (s) => { if (state.last) state.last.score = s; legacyChip($("
 $("like").onclick = () => { const c = lastCtx(); if (c) thumb(c, "up", $("like"), $("dislike"), lastScored); };
 $("dislike").onclick = () => { const c = lastCtx(); if (c) thumb(c, "down", $("like"), $("dislike"), lastScored); };
 
-// ===================== два окна рядом =====================
-// Справа та же страница во вложенном окне: у неё свои вкладки, проект и режим (чат/email), а вопросы идут независимо.
-const IS_EMBED = document.documentElement.classList.contains("embed");
-function splitSet(on) {
-  document.body.classList.toggle("split", on);
-  $("split-btn").setAttribute("aria-pressed", String(on));
-  try { localStorage.setItem("split", on ? "1" : ""); } catch (e) {}
-  const f = $("split-frame");
-  if (on) {
-    const d = lg[state.mode];
-    f.src = "/?embed=1&mode=" + state.mode + "&other=" + encodeURIComponent((d && d.current) || "");
-  } else f.removeAttribute("src");
-}
 // компьютер: слева узкая полоса значков разделов, рядом «Очередь диалогов» (окна чата) и расход.
 // На телефоне (≤760px) всё возвращается на прежние места.
 (function queueLayout() {
-  if (document.documentElement.classList.contains("embed")) return;
   const slot = $("q-slot"), foot = $("q-foot"), tabs = $("lg-chats"), usage = $("usage"), cnt = $("q-count");
   if (!slot || !tabs || !usage) return;
   const homeTabs = [tabs.parentNode, tabs.nextSibling], homeUsage = [usage.parentNode, usage.nextSibling];
@@ -4190,30 +4206,18 @@ function sideSet(off) {
   $("side-btn").setAttribute("aria-pressed", String(off));
   try { localStorage.setItem("sideOff", off ? "1" : ""); } catch (e) {}
 }
-if (!IS_EMBED) {
-  $("side-btn").onclick = () => sideSet(!document.body.classList.contains("side-off"));
-  try { if (localStorage.getItem("sideOff") === "1") sideSet(true); } catch (e) {}
-}
-if (!IS_EMBED) {
-  $("split-btn").onclick = () => splitSet(!document.body.classList.contains("split"));
-  $("split-close").onclick = () => splitSet(false);
-}
-// во вложенном окне: не показывать то же окно, что открыто слева (берём другое или создаём новое)
-async function embedPick() {
-  const mode = new URLSearchParams(location.search).get("mode");
-  if (mode === "email") { const b = document.querySelector('[data-mode="email"]'); if (b) b.click(); }
-}
+$("side-btn").onclick = () => sideSet(!document.body.classList.contains("side-off"));
+try { if (localStorage.getItem("sideOff") === "1") sideSet(true); } catch (e) {}
+try { localStorage.removeItem("split"); } catch (e) {}
 
 
 // ===================== запуск =====================
-if (!IS_EMBED) { loadBalance(); setInterval(loadBalance, 600000); pollEvents(); }
+loadBalance(); setInterval(loadBalance, 600000); pollEvents();
 
 fitStick();
 renderThemePicker();
 renderLayoutOpts();
 init();
-if (IS_EMBED) embedPick().catch(() => {});
-else { try { if (localStorage.getItem("split") === "1" && window.innerWidth > 1000) setTimeout(() => splitSet(true), 600); } catch (e) {} }
 
 // ---------- Аккаунт и доступ ----------
 const AC_EVENTS = { account_delete: "удаление аккаунта", admin_delete: "удаление пользователя", passkey_add: "добавлен ключ входа", passkey_delete: "удалён ключ входа", passkey_login: "вход по ключу", unlock: "разблокировка", login: "вход", password_ok: "пароль верный", code: "код 2FA", logout: "выход", password_change: "смена пароля", username_change: "смена логина",
