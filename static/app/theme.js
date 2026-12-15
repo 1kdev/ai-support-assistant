@@ -18,4 +18,3 @@
     });
   }
   applyLayout();
-  try { if (new URLSearchParams(location.search).get("embed")) document.documentElement.classList.add("embed"); } catch (e) {}

@@ -1066,6 +1066,9 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
                  "for exactly what the client named (example: we asked which phone so we can explain how to allow notifications, the client writes \"iPhone\": "
                  "explain how notifications are allowed on iPhone, step by step). The client's goal is already known from the original question: give the full concrete answer "
                  "to it now and do NOT ask the client again what they want to do or change, and do not end with an offer to walk them through it later. "
+                 "If the current message CORRECTS us (\"I mean X\", \"I am talking about X\", \"not that\"), our message misunderstood the client: "
+                 "start with one short sentence that admits it in your own words, then answer the client's ORIGINAL request or complaint again, now for X "
+                 "(a complaint stays a complaint, only about X). Never answer it with a general description of X or how to turn X on. "
                  "Never switch to another topic, and never describe or quote the client's message "
                  "(do not write things like \"your message says only...\"):"]
         if (reply_to.get("question") or "").strip():

@@ -1158,19 +1158,6 @@ html { height: 100%; }
 :root[data-density="comfy"] { --bar-h: 50px; --side: 228px; }
 :root[data-radius="sharp"] body :is(.user-bubble, .answer, .tu-msg, #view-answer > .composer, .tu-box) { border-radius: var(--r-xs) !important; }
 
-/* два окна рядом: справа вторая копия страницы (iframe) только с чатом */
-#split-pane { display: none; }
-:root[data-theme] body.split { grid-template-columns: var(--side) minmax(0, 1fr) minmax(0, 1fr); }
-:root[data-theme] body.split > #split-pane { display: flex; flex-direction: column; grid-column: 3; min-width: 0; min-height: 0; border-left: 1px solid var(--border); background: var(--bg); }
-#split-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
-#split-head button { border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: var(--r-sm); cursor: pointer; }
-#split-head button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
-#split-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
-#split-btn[aria-pressed="true"] { color: var(--accent); }
-/* вне раздела «Чат» второе окно скрыто, экран целиком у раздела (вложенное окно при этом не перезагружается) */
-:root[data-theme] body.split.off-chat { grid-template-columns: var(--side) minmax(0, 1fr); }
-:root[data-theme] body.split.off-chat > #split-pane { display: none; }
-:root[data-theme] body.side-off.split.off-chat { grid-template-columns: minmax(0, 1fr); }
 /* верхняя полоса разделов не ломается на узкой ширине: вкладки прокручиваются, подробности расхода прячутся */
 :root[data-theme] body #topbar { container-type: inline-size; }
 :root[data-theme] body #topbar .tu-nav { flex-wrap: nowrap; min-width: 0; gap: 8px; }
@@ -1178,8 +1165,7 @@ html { height: 100%; }
 :root[data-theme] body #topbar .tu-tabs .tab, :root[data-theme] body #topbar #tu-memory { flex: none; white-space: nowrap; }
 :root[data-theme] body #topbar .tu-nav > .row:last-child { flex: none; flex-wrap: nowrap; min-width: 0; }
 @container (max-width: 820px) { #tu-meta { display: none; } }
-#split-btn, #lg-menu { min-width: 34px; justify-content: center; }
-#split-btn::before { margin-right: 0 !important; }
+#lg-menu { min-width: 34px; justify-content: center; }
 #lg-menu:empty::before { margin-right: 0 !important; }
 #lg-menu:not(:empty)::before { margin-right: .3em !important; }
 #side-btn { flex: none; min-width: 34px; justify-content: center; }
@@ -1187,14 +1173,7 @@ html { height: 100%; }
 :root[data-theme] body.side-off { grid-template-columns: minmax(0, 1fr); }
 :root[data-theme] body.side-off > header { display: none; }
 :root[data-theme] body.side-off > main { grid-column: 1; }
-:root[data-theme] body.side-off.split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-:root[data-theme] body.side-off.split > #split-pane { grid-column: 2; }
-:root.embed #side-btn { display: none !important; }
 @media (max-width: 760px) { #side-btn { display: none !important; } }
-:root.embed[data-theme] body { grid-template-columns: minmax(0, 1fr); }
-:root.embed[data-theme] body > main { grid-column: 1; }
-:root.embed body > header, :root.embed #warnings, :root.embed #balance-note, :root.embed #split-btn, :root.embed #split-pane { display: none !important; }
-@media (max-width: 1000px) { #split-btn, #split-pane { display: none !important; } }
 
 /* узкий экран: панель разделов превращается в одну компактную строку сверху */
 @media (max-width: 760px) {
@@ -1461,7 +1440,8 @@ html { height: 100%; }
 /* ===================== v5: уведомления, проверка ответа, оценка, панели контроля ===================== */
 #toasts { position: fixed; left: 18px; top: 18px; z-index: 25; display: flex; flex-direction: column; gap: 10px; width: min(370px, calc(100vw - 36px)); pointer-events: none; }
 .toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 12px; padding: 12px 10px 12px 14px; border-radius: var(--r-lg); background: var(--card); color: var(--text);
-  border: 1px solid var(--border); box-shadow: 0 14px 44px rgba(0, 0, 0, .38); animation: toast-in .22s ease; transition: opacity .2s, transform .2s; }
+  border: 1px solid var(--border); box-shadow: 0 14px 44px rgba(0, 0, 0, .38); animation: toast-in .22s ease; position: relative; box-sizing: border-box;
+  transition: opacity .2s ease, transform .2s ease, height .2s ease, padding .2s ease, margin .2s ease; }
 .notif-badge { display: inline-block; min-width: 18px; margin-left: 8px; padding: 0 5px; border-radius: var(--r-pill); background: var(--accent); color: var(--accent-text, #fff); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .notif-panel { position: fixed; top: 16px; left: 18px; z-index: 25; width: min(400px, calc(100vw - 36px)); max-height: min(70vh, 560px); display: flex; flex-direction: column; border-radius: var(--r-lg); background: var(--card); color: var(--text); border: 1px solid var(--border); box-shadow: 0 18px 56px rgba(0, 0, 0, .45); }
 .notif-panel.hidden { display: none; }
@@ -1476,11 +1456,11 @@ html { height: 100%; }
 /* поверх окон (настройки, выбор модели, оценка и т.п.) уведомления не выезжают: они остаются в центре уведомлений */
 body:has(.modal:not(.hidden), .tu-modal:not(.hidden), .pm:not(.hidden)) :is(#toasts, .notif-panel) { visibility: hidden; }
 /* «пипка» у уведомлений: указывает на кнопку «Уведомления», как во всплывающих окнах macOS */
-#toasts[data-side] .toast:first-child::before, .notif-panel[data-side]::before { content: ""; position: absolute; width: 14px; height: 14px; background: var(--card); transform: rotate(45deg); }
-#toasts[data-side] .toast:first-child { position: relative; }
-#toasts[data-side="right"] .toast:first-child::before, .notif-panel[data-side="right"]::before { left: -8px; top: var(--ay, 22px); border-left: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-#toasts[data-side="below"] .toast:first-child::before, .notif-panel[data-side="below"]::before { top: -8px; left: var(--ax, 30px); border-left: 1px solid var(--border); border-top: 1px solid var(--border); }
-.toast.out { opacity: 0; transform: translateY(8px); }
+#toasts[data-side] .toast.tip::before, .notif-panel[data-side]::before { content: ""; position: absolute; width: 14px; height: 14px; background: var(--card); transform: rotate(45deg); }
+#toasts[data-side="below"] { flex-direction: column-reverse; }
+#toasts[data-side="right"] .toast.tip::before, .notif-panel[data-side="right"]::before { left: -8px; top: var(--ay, 22px); border-left: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+#toasts[data-side="below"] .toast.tip::before, .notif-panel[data-side="below"]::before { top: -8px; left: var(--ax, 30px); border-left: 1px solid var(--border); border-top: 1px solid var(--border); }
+.toast.out { opacity: 0; transform: translateX(-10px); height: 0 !important; padding-top: 0; padding-bottom: 0; margin-bottom: -10px; border-width: 0; overflow: hidden; pointer-events: none; }
 .toast.go { cursor: pointer; }
 .toast.go:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
 .toast-ic { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
@@ -1765,7 +1745,18 @@ button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent
   .msheet-item .notif-badge { position: absolute; top: 8px; right: 10px; }
   @keyframes ms-fade { from { opacity: 0; } } @keyframes ms-up { from { transform: translateY(40px); } }
   /* уведомления выезжают над нижними вкладками на всю ширину */
-  #notif-panel, #toasts { left: 10px !important; right: 10px !important; top: auto !important; bottom: calc(66px + env(safe-area-inset-bottom, 0px)) !important; width: auto !important; max-width: none !important; }
+  #notif-panel { left: 10px !important; right: 10px !important; top: auto !important; bottom: calc(66px + env(safe-area-inset-bottom, 0px)) !important; width: auto !important; max-width: none !important; }
+  /* всплывающее уведомление на телефоне: одна маленькая «таблетка» сверху по центру, рабочую область не закрывает */
+  #toasts { left: 50% !important; right: auto !important; top: calc(env(safe-area-inset-top, 0px) + 6px) !important; bottom: auto !important;
+    transform: translateX(-50%); width: max-content !important; max-width: calc(100vw - 24px) !important; flex-direction: column !important; gap: 4px; }
+  #toasts .toast { align-items: center; gap: 7px; padding: 5px 6px 5px 6px; border-radius: 999px; box-shadow: 0 4px 16px rgba(0, 0, 0, .18); }
+  #toasts .toast.tip::before { display: none; }
+  #toasts .toast-ic { width: 20px; height: 20px; border-radius: 50%; }
+  #toasts .toast-ic::before { width: 12px; height: 12px; }
+  #toasts .toast-text { font-size: 12.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #toasts .toast-go { display: none; }
+  :root[data-theme] body #toasts .toast-x { font-size: 15px; padding: 0 4px; }
+  #toasts .toast.out { transform: translateY(-6px); margin-bottom: -4px; }
 }
 
 /* телефон: без масштабирования, двойной тап не приближает страницу */
@@ -1969,8 +1960,8 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
 /* --- верхняя строка (компьютер): вкладки, проект и значки одной высоты 30px, одно скругление --- */
 @media (min-width: 761px) {
   :root[data-theme] body :is(#win-bar, #tu-bar, #as-bar) :is(.win-tab, .dd-btn) { height: 30px; min-height: 30px; border-radius: 8px; box-sizing: border-box; }
-  :root[data-theme] body :is(#side-btn, #split-btn) { width: 30px; height: 30px; min-width: 30px; min-height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
-  :root[data-theme] body :is(#side-btn, #split-btn)::before { width: 16px; height: 16px; }
+  :root[data-theme] body #side-btn { width: 30px; height: 30px; min-width: 30px; min-height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
+  :root[data-theme] body #side-btn::before { width: 16px; height: 16px; }
   :root[data-theme] body #lg-menu.win-more, :root[data-theme] body .win-more { height: 30px; min-height: 30px; padding: 0 8px; border-radius: 8px; }
   :root[data-theme] body .win-more::before { width: 16px; height: 16px; }
 }
@@ -2045,28 +2036,24 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
   :root[data-theme] body.q-on > header { grid-column: 1; grid-row: 1; display: flex !important; }
   :root[data-theme] body.q-on > #queue { grid-column: 2; grid-row: 1; }
   :root[data-theme] body.q-on > main { grid-column: 3; grid-row: 1; }
-  :root[data-theme] body.q-on.split:not(.off-chat) { grid-template-columns: var(--rail) var(--qw) minmax(0, 1fr) minmax(0, 1fr); }
-  :root[data-theme] body.q-on.split:not(.off-chat) > #split-pane { grid-column: 4; grid-row: 1; }
   /* вне «Чата» и при скрытой панели (кнопка слева в полосе) списка нет, полоса значков остаётся */
   :root[data-theme] body.q-on:is(.off-chat, .side-off) { grid-template-columns: var(--rail) minmax(0, 1fr); }
   :root[data-theme] body.q-on:is(.off-chat, .side-off) > #queue { display: none !important; }
   :root[data-theme] body.q-on:is(.off-chat, .side-off) > main { grid-column: 2; }
-  :root[data-theme] body.q-on.side-off.split:not(.off-chat) { grid-template-columns: var(--rail) minmax(0, 1fr) minmax(0, 1fr); }
-  :root[data-theme] body.q-on.side-off.split:not(.off-chat) > #split-pane { grid-column: 3; }
 
   /* --- полоса значков --- */
   :root[data-theme] body.q-on > header { align-items: center; gap: 10px; padding: 14px 0 14px; }
   :root[data-theme] body.q-on > header h1 {
-    display: grid; place-items: center; width: 40px; height: 40px; padding: 0; margin: 0 0 6px; box-sizing: border-box;
+    display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; margin: 0 0 6px; box-sizing: border-box;
     border-radius: 10px; background: var(--accent); color: var(--accent-text, #fff); font-size: 0; line-height: 0;
   }
-  :root[data-theme] body.q-on > header h1::before { width: 22px; height: 22px; margin: 0; }
+  :root[data-theme] body.q-on > header h1::before { width: 22px; height: 22px; margin: 0; flex: none; }
   :root[data-theme] body.q-on > header nav { align-items: center; gap: 6px; width: 100%; }
   :root[data-theme] body.q-on > header nav button.tab {
-    position: relative; display: grid; place-items: center; width: 44px; height: 40px; min-width: 0; padding: 0; margin: 0;
+    position: relative; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; min-width: 0; padding: 0; margin: 0;
     border-radius: 10px; font-size: 0; line-height: 0; color: var(--muted);
   }
-  :root[data-theme] body.q-on > header nav button.tab::before { width: 20px; height: 20px; margin: 0 !important; }
+  :root[data-theme] body.q-on > header nav button.tab::before { width: 20px; height: 20px; margin: 0 !important; flex: none; }
   :root[data-theme] body.q-on > header nav button.tab.active, :root[data-theme] body.q-on > header nav button.tab.active:hover {
     background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent);
   }
@@ -2131,7 +2118,6 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
   :root[data-theme] body #queue #usage .bar { height: 3px; }
 
   /* верхняя полоса чата без вкладок: кнопки окна прижаты вправо */
-  :root[data-theme] body.q-on #win-bar #split-btn { margin-left: auto; }
 }
 
 /* подпись автора: внизу «Очереди диалогов» (компьютер) и внизу меню настроек (телефон и компьютер) */

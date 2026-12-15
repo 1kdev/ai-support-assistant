@@ -89,8 +89,7 @@ def _title(text):
 def _view(part, chat):
     """Что нужно интерфейсу: список окон (новые первыми) и записи выбранного."""
     chats = [{"id": c["id"], "title": c["title"], "count": len(c["entries"]), "updated": c["updated"],
-              "context": bool(c.get("context")), "context_n": context_size(c), "project": c.get("project") or "",
-              "pane": c.get("pane") or ""}
+              "context": bool(c.get("context")), "context_n": context_size(c), "project": c.get("project") or ""}
              for c in reversed(part["chats"])]
     return {"chats": chats, "current": chat["id"], "entries": chat["entries"]}
 
@@ -109,7 +108,7 @@ def view(mode, chat_id=None):
         return _view(part, chat)
 
 
-def new_chat(mode, project="", after=None, pane=""):
+def new_chat(mode, project="", after=None):
     """Новое окно. Вкладка встаёт сразу справа от окна after (обычно это открытое окно), а не в начало ряда.
     project: проект, с которым окно создано (тот, что был выбран в момент нажатия «+»)."""
     with _lock:
@@ -118,8 +117,6 @@ def new_chat(mode, project="", after=None, pane=""):
         chat = _make_chat()
         if project:
             chat["project"] = project
-        if pane == "b":
-            chat["pane"] = "b"                     # окно принадлежит правой половине режима «Два окна»: левая его не показывает
         chats = part["chats"]
         anchor = after or part.get("current")
         # вкладки рисуются в обратном порядке списка, поэтому «справа от окна» = прямо перед ним в списке
