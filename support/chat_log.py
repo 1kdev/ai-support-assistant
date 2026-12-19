@@ -1,8 +1,7 @@
 """История переписки по режимам («чат» и «email»), по несколько окон в каждом.
 
-Хранится только в файле chat_log.json на этом компьютере. В запросы к модели
-не попадает ни одна строка отсюда, поэтому токены история не тратит: модуль
-только записывает и отдаёт то, что оператор уже получил на экране.
+Хранится в файле chat_log.json. Для запросов к модели можно прочитать
+контекст окна или цепочку ответов на конкретное сообщение.
 """
 import json
 import os
@@ -210,6 +209,31 @@ def context(mode, chat_id, count=None, skip=()):
     return []
 
 
+def reply_branch(mode, chat_id, entry_id, skip=()):
+    """Выбранная запись, её предки и их порядок фиксируются одним чтением окна."""
+    with _lock:
+        chat = next((c for c in _load()[mode]["chats"] if c["id"] == chat_id), None)
+    if not chat or entry_id in skip:
+        return []
+    entries = chat["entries"]
+    positions = {entry["id"]: i for i, entry in enumerate(entries)}
+    if entry_id not in positions or not entries[positions[entry_id]].get("answer"):
+        return []
+    branch = []
+    end = len(entries)
+    while entry_id:
+        position = positions.get(entry_id, end)
+        if position >= end:
+            break
+        entry = entries[position]
+        if entry_id not in skip and entry.get("answer"):
+            branch.append(entry)
+        entry_id = entry.get("reply_id")
+        end = position
+    # Сохраняем начало обращения и шесть ближайших записей, включая цитату.
+    return list(reversed(branch if len(branch) <= 7 else branch[:6] + branch[-1:]))
+
+
 def recent_ids(mode, chat_id, n=3, skip=()):
     """Номера последних n записей окна с ответом (для сверки, какие шаблоны им уже давались)."""
     with _lock:
@@ -233,18 +257,20 @@ def clear_chat(mode, chat_id):
         return _view(part, chat)
 
 
-def add(mode, chat_id, project, question, answer, source, images=0, topic="", tone="", reply=""):
+def add(mode, chat_id, project, question, answer, source, images=0, topic="", tone="", reply="", reply_id=""):
     """Записать вопрос и ответ. topic: тема обращения (короткая фраза). Возвращает (номер окна, номер записи)."""
     with _lock:
         data = _load()
         part = data[mode]
-        chat = next((c for c in part["chats"] if c["id"] == chat_id), None) or _pick(part, chat_id)
+        chat = _exact(part, chat_id) if reply_id else _pick(part, chat_id)
         entry = {"id": uuid.uuid4().hex[:10], "time": _now(), "project": project,
                  "question": question, "answer": answer, "source": source, "images": images}
         if topic:
             entry["topic"] = topic
         if reply:
             entry["reply"] = reply[:240]           # на какое сообщение отвечено («Ответить на это»): показывается цитатой над вопросом
+        if reply_id:
+            entry["reply_id"] = reply_id
         if tone and tone != "calm":
             entry["tone"] = tone                   # тон клиента: спокойный не записывается, это обычный случай
         chat["entries"].append(entry)

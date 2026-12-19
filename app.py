@@ -66,16 +66,23 @@ def error(message, status=400):
     return jsonify({"error": message}), status
 
 
+def _reply_id(reply):
+    entry_id = reply.get("entry_id") if isinstance(reply, dict) else None
+    return entry_id if isinstance(entry_id, str) and len(entry_id) <= 64 else ""
+
+
 def _log(mode, data, project, question, answer, source, images=0, stats=None, topic_name="", tone=""):
     """Запись в локальную историю окна. Только если интерфейс прислал номер окна (chat).
     stats: токены и время ответа, показываются в истории. Ошибка истории никогда не ломает сам ответ."""
     if not data.get("chat"):
         return None
     try:
+        reply = data.get("reply_to")
         chat_id, entry_id = chat_log.add(mode, data["chat"], project,
                                          question or ("(скриншот без текста)" if images else ""),
                                          answer, source, images, topic_name, tone,
-                                         ((data.get("reply_to") or {}).get("answer") or "").strip() if isinstance(data.get("reply_to"), dict) else "")
+                                         reply=str(reply.get("answer") or "").strip() if isinstance(reply, dict) else "",
+                                         reply_id=_reply_id(reply))
         if stats:
             chat_meta.set_stats(entry_id, stats)
         # «Спросить модель» после ответа из кэша: прежняя запись заменена новой, её в окне больше нет
@@ -196,28 +203,38 @@ def _answer_events(data, stream=True):
     group = projects.group_of(project)
     # Тема обращения (служебная модель) считается параллельно со всем остальным; со скриншотом она ждёт его пересказа
 
-    # Контекст диалога: если в окне включена галочка, модель видит последние ответы этого окна.
+    # Цитата открывает свою ветку. Последние ответы окна нужны только для обычной отправки.
     history_pairs, skip_titles = [], set()
+    raw_reply = data.get("reply_to")
+    entry_id = _reply_id(raw_reply)
+    explicit_reply = isinstance(raw_reply, dict) and bool(entry_id or str(raw_reply.get("answer") or "").strip())
+    reply_to = None
+    if explicit_reply:
+        reply_to = {"answer": str(raw_reply.get("answer") or "").strip()[:2000],
+                    "question": prompt_builder.split_operator_note(str(raw_reply.get("question") or ""))[0][:800]}
     if data.get("chat"):
         try:
             skip = chat_meta.hidden_ids()
             old = data.get("replace_entry")
             if isinstance(old, str) and old:
                 skip.add(old)
-            history_pairs = [(prompt_builder.split_operator_note(q)[0], a)
-                             for q, a in chat_log.context(mode, data["chat"], None, skip)]
-            if history_pairs and getattr(config, "REPEAT_GUARD", True):
-                skip_titles = chat_meta.used_sources(chat_log.recent_ids(mode, data["chat"], 3, skip))
+            if explicit_reply:
+                branch = chat_log.reply_branch(mode, data["chat"], entry_id, skip)
+                if branch:
+                    selected = branch[-1]
+                    reply_to = {"question": prompt_builder.split_operator_note(selected.get("question", ""))[0][:800],
+                                "answer": selected["answer"][:2000]}
+                history_pairs = [(prompt_builder.split_operator_note(e.get("question", ""))[0][:600], e["answer"][:850])
+                                 for e in branch[:-1]]
+                source_ids = [e["id"] for e in branch[-3:]]
+            else:
+                history_pairs = [(prompt_builder.split_operator_note(q)[0], a)
+                                 for q, a in chat_log.context(mode, data["chat"], None, skip)]
+                source_ids = chat_log.recent_ids(mode, data["chat"], 3, skip) if history_pairs else []
+            if source_ids and getattr(config, "REPEAT_GUARD", True):
+                skip_titles = chat_meta.used_sources(source_ids)
         except Exception as e:
             app.logger.warning("Контекст диалога не прочитан: %s", e)
-            history_pairs = []
-
-    # «Ответить на это»: клиент отвечает на конкретное сообщение (не обязательно последнее); оно попадает в запрос отдельным блоком
-    reply_to = None
-    raw_reply = data.get("reply_to")
-    if isinstance(raw_reply, dict) and str(raw_reply.get("answer") or "").strip():
-        reply_to = {"answer": str(raw_reply.get("answer"))[:2000],
-                    "question": prompt_builder.split_operator_note(str(raw_reply.get("question") or ""))[0][:800]}
 
     # Тема и тон: очень короткое сообщение («Bacot lu», «да», «почему?») оценивается вместе с предыдущим вопросом клиента
     topic_text = question
@@ -266,9 +283,8 @@ def _answer_events(data, stream=True):
         raise ApiError("Достигнут лимит токенов (TOKEN_LIMIT в config.py). "
                        "Запросы к модели остановлены, кэш продолжает работать.", 429)
     client_text = question                  # язык определяем по тексту клиента, а не по описанию скриншота
-    lang_src = (history_pairs[-1][0] + "\n" + client_text) if history_pairs else client_text
-    if reply_to and not history_pairs and reply_to["question"]:
-        lang_src = reply_to["question"] + "\n" + client_text
+    prev = (reply_to["question"], reply_to["answer"]) if reply_to else (history_pairs[-1] if history_pairs else ("", ""))
+    lang_src = (prev[0] + "\n" + client_text) if prev[0] else client_text
     shots, shot_tokens = "", None
     ctx, extra_tokens, f_web = {"web": web, "images": images or None}, [], None   # картинки видит сама основная модель, а не только пересказ    # цель клиента и найденное в интернете: в каждую сборку запроса
     # Три независимых дела идут одновременно: определение языка (иногда это запрос к служебной модели),
@@ -277,13 +293,13 @@ def _answer_events(data, stream=True):
         t = time.perf_counter()
         out = fn(*args)
         return out, round(time.perf_counter() - t, 1)
-    prev = (reply_to["question"], reply_to["answer"]) if reply_to else (history_pairs[-1] if history_pairs else ("", ""))
     non_latin = sum(ch.isalpha() and ord(ch) > 0x24F for ch in client_text) > 0.3 * max(1, sum(ch.isalpha() for ch in client_text))
     # Цель и тип сообщения (служебная модель, параллельно с языком): в чате всегда, тип решает, как начинать ответ
     need_goal = mode in ("chat", "email") or (reply_to and len(client_text) < 120) or (history_pairs and len(client_text) < 60) or web or non_latin
     with ThreadPoolExecutor(max_workers=4) as pool:
         f_lang = pool.submit(_timed, prompt_builder.detect_language, lang_src)
-        f_goal = pool.submit(llm_client.client_goal, prev[0], prev[1], client_text, note, project) if need_goal else None
+        f_goal = pool.submit(llm_client.client_goal, prev[0], prev[1], client_text, note, project,
+                             history=history_pairs if reply_to else (), summarize_branch=bool(reply_to)) if need_goal else None
         if images:
             f_shots = pool.submit(llm_client.describe_images, images, question)
             try:
@@ -297,22 +313,16 @@ def _answer_events(data, stream=True):
         web_query = ""
         if f_goal is not None:
             try:
-                goal, web_query, goal_tokens, kind = f_goal.result()
+                goal, web_query, goal_tokens, kind, branch_summary = f_goal.result()
                 ctx["kind"] = kind
                 ctx["goal"] = goal
+                ctx["branch_summary"] = branch_summary
                 extra_tokens.append(goal_tokens)
             except Exception as e:
                 app.logger.warning("Цель клиента не определена: %s", e)
             if web:
                 f_web = pool.submit(llm_client.web_facts, ctx.get("goal") or question, web_query or ctx.get("goal") or question)
-        search_text = prompt_builder.search_query(question, history_pairs)
-        if ctx.get("goal"):
-            search_text = ctx["goal"] + "\n" + search_text
-        elif reply_to and len(question) < 120:                      # короткий ответ («нет», «iPhone»): ищем по теме исходного вопроса и нашего ответа на него
-            # тема — исходный вопрос; текст нашего ответа берём, только если вопроса нет: в ответе бывают побочные слова (телефон, подключение),
-            # и по ним находились чужие сохранённые ответы
-            base = reply_to["question"][:400] if (reply_to.get("question") or "").strip() else reply_to["answer"][:400]
-            search_text = base + "\n" + search_text
+        search_text = prompt_builder.search_query(question, history_pairs, reply_to=reply_to, goal=ctx.get("goal", ""))
         f_rank = pool.submit(_timed, prompt_builder.rank_knowledge, group, project, search_text)
         (lang, lang_tokens), t_lang = f_lang.result()
         ranked, t_search = f_rank.result()

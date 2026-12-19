@@ -458,22 +458,21 @@ function winShow() {
 }
 
 // ---------- «Ответить на это»: клиент отвечает на конкретное сообщение ИИ ----------
-// Ссылка появляется в углу ответа при наведении. Выбранное сообщение уходит в запрос отдельным блоком:
-// «клиент отвечает именно на это сообщение». Нужно, когда отвечают не на последнее, или контекст диалога выключен.
+// ID выбранного ответа связывает новую реплику с её веткой в истории.
 function renderReplyChip() {
   const k = curKey(), w = k ? wins[k] : null, rt = w && w.replyTo;
   $("reply-chip").classList.toggle("hidden", !rt);
   if (rt) $("reply-chip-text").textContent = "Ответ на сообщение: «" + rt.answer.replace(/\s+/g, " ").slice(0, 90) + (rt.answer.length > 90 ? "…" : "") + "»";
 }
-function setReplyTo(answer, question) {
+function setReplyTo(answer, question, entryId) {
   const k = curKey(); if (!k || !answer.trim()) return;
-  win(k).replyTo = { answer: answer.trim(), question: (question || "").trim() };
+  win(k).replyTo = { answer: answer.trim(), question: (question || "").trim(), entry_id: entryId || undefined };
   renderReplyChip();
   $("question").focus({ kbForce: true });                // «Ответить» нажато пальцем: клавиатура нужна сразу
 }
 $("reply-chip-x").onclick = () => { const k = curKey(); if (k) win(k).replyTo = null; renderReplyChip(); $("question").focus(); };
 const replyFloat = el("button", "reply-float", "↩ Ответить");
-replyFloat.type = "button"; replyFloat.id = "reply-float"; replyFloat.title = "Клиент отвечает именно на это сообщение: оно попадёт в запрос как «ответ на сообщение»";
+replyFloat.type = "button"; replyFloat.id = "reply-float"; replyFloat.title = "Продолжить ветку этого сообщения";
 document.body.append(replyFloat);
 let rfTarget = null, rfTimer = 0;
 const rfHide = () => { replyFloat.style.display = "none"; rfTarget = null; };
@@ -498,7 +497,7 @@ replyFloat.onclick = () => {
   const entry = a.closest(".lg-entry"), l = state.last || {};
   const answer = entry ? a.textContent : currentAnswer();
   const question = entry ? (entry.dataset.q || "") : (l.cacheQuestion || l.question || "");
-  rfHide(); setReplyTo(answer, question);
+  rfHide(); setReplyTo(answer, question, entry ? entry.dataset.entryId : l.logEntry);
 };
 
 // ---------- подсказка проекта: похоже ли обращение на другой проект (локально, без токенов) ----------
@@ -611,6 +610,7 @@ async function ask(skipCache) {
     w.error = e.message;
     if (!prev && !w.draft) {            // не отправилось: вопрос и картинки возвращаются в поле ввода
       w.draft = question; w.images = images;
+      if (!w.replyTo) w.replyTo = replyTo;
       if (here() && !$("question").value) { $("question").value = question; qFit(); attached.length = 0; attached.push(...images); renderThumbs(); }
     }
     if (here()) winShow(); else { w.unread = true; if (mode === state.mode) lgTabsRender(); modeMarks(); }
@@ -940,6 +940,7 @@ async function lgDeleteTab(c) {
 
 function lgEntry(e) {
   const box = el("div", "lg-entry");
+  box.dataset.entryId = e.id;
   box.dataset.q = e.question || "";                      // вопрос клиента: нужен ссылке «Ответить» у ответа
   const kind = e.source === "cache" ? ["cache", "из кэша"] : e.source === "unknown" ? ["unknown", "НЕ_ЗНАЮ"] : ["model", "модель"];
   const meta = el("div", "msg-meta");
@@ -1045,8 +1046,8 @@ function lgMenuSync() {
   const n = lgCtxN();
   lgMenu.querySelectorAll(".ctx-seg button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.n) === n)));
   lgMenu.querySelector(".ctx-note").textContent = n
-    ? "Модель увидит " + n + " " + ruAnswers(n) + " этого окна вместе с новым вопросом."
-    : "Каждый вопрос уходит отдельно: прошлые ответы окна модель не видит. Это дешевле всего.";
+    ? "При обычной отправке модель увидит " + n + " " + ruAnswers(n) + " этого окна. Кнопка «Ответить» берёт историю выбранной ветки."
+    : "Обычные вопросы уходят отдельно. Кнопка «Ответить» берёт историю выбранной ветки.";
 }
 function lgMenuClose() {
   if (lgMenu) { lgMenu.remove(); lgMenu = null; }
@@ -1342,7 +1343,7 @@ winPicker("as-chats", "Чаты ассистента", "Новый чат");
       const answer = (entry.querySelector(".answer") || {}).textContent || "", q = entry.dataset.q || "";
       const tools = groups(entry.querySelector(".msg-tools")).flat();
       mSheet({ quote: answer.trim() || q, sections: [
-        { items: [{ icon: "undo", label: "Ответить", onClick: () => setReplyTo(answer, q) }], grid: 2 },
+        { items: [{ icon: "undo", label: "Ответить", onClick: () => setReplyTo(answer, q, entry.dataset.entryId) }], grid: 2 },
         { title: "Ответ", items: tools.filter((b) => b.dataset.ic !== "trash").map((b) => asItem(b)) },
         { title: "Ещё", items: tools.filter((b) => b.dataset.ic === "trash").map((b) => asItem(b, true)) },
       ] });
@@ -1351,7 +1352,7 @@ winPicker("as-chats", "Чаты ассистента", "Новый чат");
     if (t.closest("#result")) {
       const l = win(curKey()).last || {}, answer = currentAnswer() || $("answer-view").textContent;
       const g = groups($("result").querySelector(".msg-actions"));
-      const retry = $("retry"), top = [{ icon: "undo", label: "Ответить", onClick: () => setReplyTo(answer, l.cacheQuestion || l.question || "") }];
+      const retry = $("retry"), top = [{ icon: "undo", label: "Ответить", onClick: () => setReplyTo(answer, l.cacheQuestion || l.question || "", l.logEntry) }];
       const w = win(curKey());
       if (w.last && !w.pending) top.push({ icon: "refresh", label: "Перегенерировать", onClick: () => ask(true) });   // тот же вопрос заново, ответ заменится
       const notRetry = (arr) => (arr || []).filter((b) => b !== retry);

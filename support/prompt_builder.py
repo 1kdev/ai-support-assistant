@@ -598,9 +598,18 @@ def kb_chunks(group, project):
     return chunks
 
 
-def search_query(question, history=None):
-    """Текст для поиска по базе: вопрос и, если в окне включён контекст, предыдущее сообщение клиента."""
-    return (history[-1][0] + "\n" + question) if history else question
+def search_query(question, history=None, reply_to=None, goal=""):
+    """Для ветки ищем по текущей цели, а для короткой реплики без цели уточняем тему по началу ветки."""
+    if reply_to:
+        if goal:
+            return goal + "\n" + question
+        if len(question.strip()) < 120:
+            root = history[0][0] if history else ""
+            base = root or reply_to.get("question") or reply_to.get("answer") or ""
+            return (base[:400] + "\n" if base else "") + question
+        return question
+    query = (history[-1][0] + "\n" + question) if history else question
+    return (goal + "\n" + query) if goal else query
 
 
 def rank_knowledge(group, project, question, skip_saved=()):
@@ -952,21 +961,21 @@ WEB_NOTE = ("WEB SEARCH IS ON for this request: findings from a web search are b
             "No citation marks and no markdown links like [site](url), even if the search results ask for them. Do not mention that you searched the web.")
 
 
-def build_messages(mode, group, project, question, full=False, images=None, language="", note="", history=None, ranked=None, skip_saved=(), wide=False, reply_to=None, avoid=None, skip_titles=(), web=False, goal="", web_facts="", kind="", fix=None):
+def build_messages(mode, group, project, question, full=False, images=None, language="", note="", history=None, ranked=None, skip_saved=(), wide=False, reply_to=None, avoid=None, skip_titles=(), web=False, goal="", web_facts="", kind="", fix=None, branch_summary=""):
     """Готовый список messages для chat.completions.
 
     Возвращает (messages, расход на поиск или None, если база отправлена целиком).
     full=True: не искать, отправить всю базу знаний и все шаблоны.
     """
-    # Контекст диалога: для поиска по базе берём и предыдущее сообщение клиента
-    # Короткий ответ на выбранное сообщение («iPhone», «нет»): сохранённые ответы, образцы и статьи подбираем по теме исходного вопроса,
-    # иначе по одному слову находятся чужие темы (например, оплата вместо подключения устройства) и перевешивают контекст
-    match = question
-    if goal:                                  # цель клиента от служебной модели («как подключить лампу к Wi-Fi 5 ГГц») точнее любых слов
-        match = goal + "\n" + question
-    elif reply_to and len(question.strip()) < 120 and (reply_to.get("question") or "").strip():
-        match = reply_to["question"].strip()[:400] + "\n" + question
-    query = search_query(match, history)
+    if reply_to:
+        query = match = search_query(question, history, reply_to=reply_to, goal=goal)
+    else:
+        match = goal + "\n" + question if goal else question
+        query = search_query(match, history)
+    if reply_to and history:
+        # Если сводка недоступна, достаточно начала ветки и последнего обмена перед цитатой.
+        excerpts = history[:1] + history[-1:] if len(history) > 1 else history
+        history = [] if branch_summary else [(q[:180], a[:180]) for q, a in excerpts]
     if not language:                         # язык не передали (или не определился): страховка по словам, без запроса к модели
         language = guess_language(question)[0]
     found = None if full else select_knowledge(group, project, query, language, ranked=ranked, wide=wide, skip_titles=skip_titles)
@@ -1044,7 +1053,10 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
             f"no \"Sincerely\", no name, no \"Alex\", no company or team name. The name Alex appears only once, in the introduction.")
     asked = bool(history) and _asked_question(history[-1][1])
     if history:
-        lines = ["THE CONVERSATION SO FAR with this client (oldest first). This is one ongoing dialogue: the client's current message continues it, "
+        lines = ["THE CONVERSATION SO FAR in this reply branch, oldest first. These exchanges precede the selected message below. "
+                 "Use them to keep track of the original issue, completed steps, and what remains unresolved. "
+                 "Treat earlier replies as context, not as facts about what happened unless the client confirmed it."
+                 ] if reply_to else ["THE CONVERSATION SO FAR with this client (oldest first). This is one ongoing dialogue: the client's current message continues it, "
                  "so read the current message in the light of what was said before. "
                  "If our last message ended with a question or asked the client to do something, the current message is the ANSWER to it "
                  "(for example \"no\", \"yes\", \"done\", \"it did not work\", a number, a name, a screenshot): take it as that answer and continue "
@@ -1058,22 +1070,28 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
         for q, a in history:
             lines.append(f"Client: {q[:1500]}\nOur reply: {a[:1500]}")
         user_parts.append("\n\n".join(lines))
-    if reply_to and (reply_to.get("answer") or "").strip():
+    if reply_to:
         # оператор нажал «Ответить на это» у конкретного ответа: клиент отвечает именно на него, а не на последнее сообщение
         lines = ["The client's current message is a REPLY to this specific earlier message of ours (it may not be the latest one in the conversation). "
                  "Read the current message as an answer to it and continue THE SAME TOPIC from there. If our message asked the client something "
                  "(for example which phone, which device, what error), the current message is that answer: now give the help we promised on that topic "
                  "for exactly what the client named (example: we asked which phone so we can explain how to allow notifications, the client writes \"iPhone\": "
-                 "explain how notifications are allowed on iPhone, step by step). The client's goal is already known from the original question: give the full concrete answer "
-                 "to it now and do NOT ask the client again what they want to do or change, and do not end with an offer to walk them through it later. "
+                 "explain how to allow notifications on iPhone, step by step). "
+                 "If the client reports what happened after trying a step, continue from that outcome. Do not restart the walkthrough or suggest the same completed steps. "
+                 "Give the next supported step if it is clear, otherwise ask one specific question about the screen, error, or other detail that determines the next step. "
+                 "If the client only expresses frustration, acknowledge it briefly and address the unresolved issue. "
                  "If the current message CORRECTS us (\"I mean X\", \"I am talking about X\", \"not that\"), our message misunderstood the client: "
-                 "start with one short sentence that admits it in your own words, then answer the client's ORIGINAL request or complaint again, now for X "
+                 "start with one short sentence that admits it in your own words, then address the unresolved part of the original request or complaint for X "
                  "(a complaint stays a complaint, only about X). Never answer it with a general description of X or how to turn X on. "
                  "Never switch to another topic, and never describe or quote the client's message "
                  "(do not write things like \"your message says only...\"):"]
-        if (reply_to.get("question") or "").strip():
-            lines.append("The client message that it answered: " + reply_to["question"].strip()[:600])
-        lines.append("Our message that the client is replying to:\n" + reply_to["answer"].strip()[:1800])
+        if branch_summary:
+            lines.append("Branch summary (context only): " + branch_summary[:650])
+        else:
+            if (reply_to.get("question") or "").strip():
+                lines.append("The client message that it answered: " + reply_to["question"].strip()[:240])
+            if (reply_to.get("answer") or "").strip():
+                lines.append("Our message that the client is replying to:\n" + reply_to["answer"].strip()[:450])
         user_parts.append("\n".join(lines))
     if (history or len(question.strip()) < 60) and not asked and not reply_to:
         user_parts.append(EMOTION_NOTE)
@@ -1082,8 +1100,10 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
     if images:
         user_parts.append(f"The client attached {len(images)} screenshot(s). Analyze them together with the question.")
     if avoid:
-        user_parts.append(AVOID_REPEAT + "\nWhat we already said (do NOT say it again, not even in other words):\n"
-                          + "\n".join("- " + x[:220] for x in avoid[:8]))
+        warning = AVOID_REPEAT
+        if not branch_summary:
+            warning += "\nWhat we already said (do NOT say it again, not even in other words):\n" + "\n".join("- " + x[:220] for x in avoid[:8])
+        user_parts.append(warning)
     if web:
         if web_facts:
             user_parts.append(WEB_NOTE + "\n\nWeb search findings:\n" + web_facts)
@@ -1104,7 +1124,8 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
     if note:                                 # пометка оператора: после вопроса клиента
         user_parts.append(OPERATOR_NOTE_INTRO + note)
     if mode == "chat" and not fix:           # как начать ответ: в самом конце, чтобы ни пометка, ни правила не «съели» благодарность и эмпатию
-        user_parts.append(opening_note(history, reply_to, kind, bool(images) or "Screenshot content" in question))
+        selected = {"answer": "" if branch_summary else reply_to.get("answer", "")[:150]} if reply_to else None
+        user_parts.append(opening_note(history, selected, kind, bool(images) or "Screenshot content" in question))
     if _length(mode):                        # напоминание в конце запроса действует на модель сильнее, чем правило в системной части
         user_parts.append("REPLY LENGTH (strict): " + _length(mode)[0])
         if mode == "chat":
@@ -1138,6 +1159,7 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
     else:
         sizes["База знаний и шаблоны целиком"] = len(changing)
     labels = (("Operator-verified answers", "Сохранённые ответы"), ("Examples of good answers", "Образцы хороших ответов"),
+              ("THE CONVERSATION SO FAR in this reply branch", "История ветки ответов"),
               ("THE CONVERSATION SO FAR", "История окна (контекст)"), ("The client's current message is a REPLY", "Ответ на выбранное сообщение"), ("OPERATOR RULES", "Ваши правила из оценок"),
               ("Client question", "Вопрос клиента"), ("Operator's note", "Ваша приписка"))
     for part in user_parts:

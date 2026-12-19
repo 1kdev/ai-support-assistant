@@ -177,7 +177,7 @@
   }
   function setReply(entry, node) {
     document.querySelectorAll(".reply-to").forEach((n) => n.classList.remove("reply-to"));
-    C.reply = entry ? { answer: entry.answer || "", question: entry.question || "" } : null;
+    C.reply = entry ? { answer: entry.answer || "", question: entry.question || "", entry_id: entry.id } : null;
     $("chat-reply").classList.toggle("hidden", !entry);
     if (entry) { $("chat-reply-text").textContent = (entry.answer || entry.question || "").replace(/\s+/g, " "); if (node) node.classList.add("reply-to"); $("chat-input").focus(); }
   }
@@ -240,7 +240,14 @@
           v.chats.forEach((c) => sel.add(new Option((c.title || "Новое окно") + (c.count ? " · " + c.count : ""), c.id, false, c.id === v.current)));
         }).catch(() => {});
       }
-    } catch (e) { card.classList.remove("wait"); txt.textContent = e.message; txt.classList.add("err"); if (!ta.value) ta.value = q; autosize(ta); }
+    } catch (e) {
+      card.classList.remove("wait"); txt.textContent = e.message; txt.classList.add("err");
+      if (!ta.value && C.chat === body.chat && C.mode === body.mode) {
+        ta.value = q;
+        if (!C.reply && body.reply_to) setReply({ ...body.reply_to, id: body.reply_to.entry_id });
+      }
+      autosize(ta);
+    }
     C.busy = false; $("chat-send").disabled = false; $("chat-send").classList.remove("busy");
   }
   $("mode").addEventListener("click", (e) => {
