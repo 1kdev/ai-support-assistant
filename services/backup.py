@@ -26,6 +26,12 @@ def _dir():
     return config.BACKUP_DIR
 
 
+# База входа (пользователи, сессии, ключи) в копию не входит: восстановление откатило бы удалённые аккаунты,
+# сброшенные пароли и закрытые сессии. Имя берётся из AUTH_DB, как и у самой базы.
+_AUTH_DB = os.getenv("AUTH_DB", str(config.DATA_DIR / "auth.db")).rsplit("/", 1)[-1].rsplit("\\", 1)[-1] or "auth.db"
+_AUTH_DB_NAMES = {_AUTH_DB, _AUTH_DB + "-wal", _AUTH_DB + "-shm", _AUTH_DB + "-journal"}
+
+
 def _files():
     for folder in FOLDERS:
         root = config.BASE_DIR / folder
@@ -33,7 +39,7 @@ def _files():
             continue
         for path in root.rglob("*"):
             rel = path.relative_to(config.BASE_DIR).as_posix()
-            if path.is_file() and rel not in SKIP and not path.name.endswith(".tmp") and "__pycache__" not in rel and path.name != ".DS_Store":
+            if path.is_file() and rel not in SKIP and not path.name.endswith(".tmp") and "__pycache__" not in rel and path.name != ".DS_Store" and path.name not in _AUTH_DB_NAMES:
                 yield path, rel
 
 
@@ -105,7 +111,7 @@ def restore(name):
             if info.is_dir() or rel == "backup.json":
                 continue
             parts = rel.split("/")
-            if parts[0] not in FOLDERS or ".." in parts or rel.startswith("/") or rel in SKIP:
+            if parts[0] not in FOLDERS or ".." in parts or rel.startswith("/") or rel in SKIP or parts[-1] in _AUTH_DB_NAMES:
                 continue
             target = (config.BASE_DIR / rel).resolve()
             if not str(target).startswith(str(config.BASE_DIR.resolve()) + os.sep):

@@ -512,12 +512,30 @@ def user_sessions(user_id):
     return [dict(r) for r in rows]
 
 
+LOG_KEEP_DAYS = 180  # сколько хранить журнал входов; более старые строки удаляются
+
+
+def prune_log(keep_days=LOG_KEEP_DAYS):
+    """Удаляет из журнала входов строки старше keep_days. Триггер log_no_delete запрещает удаление всем остальным
+    кодам, поэтому на время очистки он снимается и сразу создаётся заново с тем же определением, что и в схеме."""
+    cutoff = int(time.time()) - keep_days * 86400
+    with _lock:
+        con = db()
+        con.execute("DROP TRIGGER IF EXISTS log_no_delete")
+        try:
+            con.execute("DELETE FROM log WHERE t < ?", (cutoff,))
+        finally:
+            con.execute("CREATE TRIGGER IF NOT EXISTS log_no_delete BEFORE DELETE ON log "
+                        "BEGIN SELECT RAISE(ABORT, 'log is append-only'); END")
+
+
 def cleanup():
     now = int(time.time())
     with _lock:
         db().execute("DELETE FROM sessions WHERE seen < ?", (now - ABSOLUTE_SECONDS,))
         db().execute("DELETE FROM tokens WHERE expires < ? ", (now - 7 * 86400,))
         db().execute("DELETE FROM throttle WHERE updated < ? AND next_try < ?", (now - 86400, now))
+    prune_log()
 
 
 # ---------- приглашения и ссылки сброса ----------

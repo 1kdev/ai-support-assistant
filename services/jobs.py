@@ -29,6 +29,11 @@ def tick():
     except Exception:
         pass
     try:
+        from auth import store as auth_store
+        auth_store.cleanup()               # истёкшие сессии и приглашения, старые строки журнала входов
+    except Exception:
+        pass
+    try:
         from support import stale
         stale.scan()                       # если база знаний менялась, находит сохранённые ответы, которые могли устареть
     except Exception:

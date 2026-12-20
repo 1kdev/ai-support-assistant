@@ -387,7 +387,10 @@ def _keep_links(fn, skip=""):
             return f"LINKTOKEN{len(links) - 1}Z"
 
         out = fn(_LINK.sub(hide, answer or ""), *args, **kwargs)
-        return re.sub(r"LINKTOKEN(\d+)Z", lambda m: links[int(m.group(1))], out)
+        def restore(m):
+            i = int(m.group(1))                    # клиент мог сам написать LINKTOKEN99Z: такой номер оставляем как есть
+            return links[i] if 0 <= i < len(links) else m.group(0)
+        return re.sub(r"LINKTOKEN(\d+)Z", restore, out)
 
     wrapped.__doc__ = fn.__doc__
     return wrapped

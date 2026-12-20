@@ -32,7 +32,9 @@ OPEN_PATHS = ("/login", "/auth/", "/static/auth/", "/favicon.ico", "/static/tg/"
 OPEN_PREFIX = ("/invite/", "/reset/")
 ADMIN_API = ("/api/admin/", "/api/settings", "/api/update/", "/api/backup", "/api/files", "/api/file", "/api/usage/reset",
              "/api/usage/history/clear", "/api/openrouter/", "/api/telegram/", "/api/cache/import", "/api/cache/export",
-             "/api/review/")
+             "/api/review/",
+             # Меняют общую базу знаний или кэш для всех операторов разом, а не только свою запись:
+             "/api/cache/clear", "/api/feedback/rule", "/api/rules/audit/apply", "/api/training/accept")
 
 
 def _ip():
@@ -141,6 +143,10 @@ def guard():
         return None
     if not sess or sess["stage"] != "full" or sess.get("locked"):
         return _deny()
+    if (sess.get("data") or {}).get("via") == "tg" and not _tg_id_allowed((sess["data"] or {}).get("tg")):
+        # Сессия мини-приложения живёт долго: если ID убрали из TELEGRAM_ALLOWED_IDS, она должна умереть сразу.
+        store.delete_session(sess["key"])
+        return _deny()
     g.auth = {"user_id": sess["user_id"], "username": sess["username"], "role": sess["role"], "key": sess["key"], "csrf": sess["csrf"]}
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         token = request.headers.get("X-CSRF-Token", "")
@@ -206,7 +212,7 @@ def _local_first_run():
 # ---------- мини-приложение Telegram ----------
 # Вход без пароля: Telegram подписывает данные пользователя токеном нашего бота (initData). Подпись проверяется здесь,
 # пускаются только ID из TELEGRAM_ALLOWED_IDS. Сессия передаётся заголовком X-TG-Session (во фрейме Telegram Web cookie не работают).
-# Кому из пользователей сайта соответствует Telegram ID: TELEGRAM_WEBAPP_USERS=ID:логин,ID:логин в .env, иначе первому администратору.
+# Кому из пользователей сайта соответствует Telegram ID: TELEGRAM_WEBAPP_USERS=ID:логин,ID:логин в .env. Без записи вход закрыт.
 
 def _bot_token():
     try:
@@ -218,8 +224,9 @@ def _bot_token():
     return os.getenv("TELEGRAM_BOT_TOKEN", "")
 
 
-def tg_verify(init_data, token, max_age=86400):
-    """Данные пользователя Telegram, если подпись верна и данные не старше суток. Иначе None."""
+def tg_verify(init_data, token, max_age=3600):
+    """Данные пользователя Telegram, если подпись верна и данные не старше часа. Иначе None.
+    У initData нет одноразового номера, поэтому короткое окно — единственное ограничение повторного использования."""
     import hashlib
     from urllib.parse import parse_qsl
     if not init_data or not token or len(init_data) > 4096:
@@ -252,12 +259,22 @@ def static_ver(base="1"):
     return f"{base}.{newest}"
 
 
+def _tg_id_allowed(tg_id):
+    """Telegram ID есть в списке разрешённых (TELEGRAM_ALLOWED_IDS). Любая ошибка или пустой список — отказ."""
+    try:
+        from bot.core import allowed_ids
+        return isinstance(tg_id, int) and tg_id in allowed_ids()
+    except Exception:
+        return False
+
+
 def _tg_site_user(tg_id):
+    """Пользователь сайта для этого Telegram ID. Без явной записи в TELEGRAM_WEBAPP_USERS — никто: раньше ID без
+    записи получал права первого администратора, то есть вход без пароля и 2FA для любого разрешённого ID."""
     for pair in os.getenv("TELEGRAM_WEBAPP_USERS", "").replace(" ", "").split(","):
         if ":" in pair and pair.split(":", 1)[0] == str(tg_id):
             return store.get_user(username=store.normalize_username(pair.split(":", 1)[1]))
-    admins = [u for u in store.list_users() if u["role"] == "admin" and u["active"] and not u["blocked"]]
-    return store.get_user(admins[0]["id"]) if admins else None
+    return None
 
 
 @bp.get("/tg")
@@ -272,12 +289,7 @@ def tg_auth():
     if wait > 0:
         return jsonify({"error": _wait_msg(wait)}), 429
     tg_user = tg_verify(_str(_body(), "initData", 4096), _bot_token())
-    try:
-        from bot.core import allowed_ids
-        allowed = allowed_ids()
-    except Exception:
-        allowed = set()
-    if not tg_user or tg_user["id"] not in allowed:
+    if not tg_user or not _tg_id_allowed(tg_user["id"]):
         store.throttle_fail(ip_key)
         store.log_event("tg_login", False, None, str((tg_user or {}).get("id", "")), _ip(), _ua(), "bad signature" if not tg_user else "id not allowed")
         if tg_user:
@@ -826,7 +838,9 @@ def auth_passkey_finish():
         store.log_event("passkey_login", False, row["user_id"] if row else None, "", _ip(), _ua(), str(e)[:100])
         return jsonify({"error": str(e)}), 401
     user = store.get_user(row["user_id"])
-    if not user or not user["active"] or user["blocked"] or user["fails"] >= store.HARD_LOCK:
+    # user["fails"] не проверяется: подпись ключа уже проверена выше, а fails считает неудачные ПАРОЛИ, которые
+    # удалённый аноним может набить любому логину и тем самым запереть владельца ключа. Успешный вход обнуляет fails ниже.
+    if not user or not user["active"] or user["blocked"]:
         store.log_event("passkey_login", False, row["user_id"], user["username"] if user else "", _ip(), _ua(), "account disabled")
         return jsonify({"error": "Вход для этого аккаунта закрыт."}), 403
     store.touch_passkey(row["id"], count)

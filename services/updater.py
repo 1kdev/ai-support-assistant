@@ -19,9 +19,11 @@ config.py не заменяется целиком: из нового config.py 
 import ast
 import hashlib
 import io
+import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -37,6 +39,9 @@ CODE_DIRS = ("services", "support", "study", "templates", "bot", "tools", "auth"
 CODE_FILES = ("app.py", "README.md", "manage.py", "requirements.txt")
 ALLOWED_EXT = (".py", ".html", ".js", ".css", ".md", ".txt", ".svg")
 MAX_ZIP = 25 * 1024 * 1024
+MAX_ENTRIES = 5000                     # файлов в архиве
+MAX_UNCOMPRESSED = 200 * 1024 * 1024   # суммарный размер после распаковки (защита от zip-бомбы)
+MAX_MANIFEST = 1024 * 1024
 STATE_FILE = config.DATA_DIR / "update_state.json"
 PENDING_FILE = config.DATA_DIR / "update_pending.zip"
 CODE_BACKUP = re.compile(r"^code-\d{8}-\d{6}\.zip$")
@@ -124,8 +129,9 @@ def _read_zip(data):
         z = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
         raise UpdateError("Это не zip-архив или файл повреждён.")
-    if z.testzip() is not None:
-        raise UpdateError("Архив повреждён: скачайте его ещё раз.")
+    infos = z.infolist()
+    if len(infos) > MAX_ENTRIES or sum(i.file_size for i in infos) > MAX_UNCOMPRESSED:
+        raise UpdateError("Архив слишком большой после распаковки.")
     names = [i.filename for i in z.infolist() if not i.is_dir()]
     root = _strip_root(names)
     files, manifest = {}, {}
@@ -137,13 +143,18 @@ def _read_zip(data):
             rel = rel[len(root):]
         if rel == "update.json":
             try:
+                if info.file_size > MAX_MANIFEST:
+                    raise ValueError("manifest too large")
                 manifest = json.loads(z.read(info).decode("utf-8"))
             except (ValueError, UnicodeDecodeError):
                 manifest = {}
             continue
         safe = _safe_path(rel)
         if safe and info.file_size <= 8 * 1024 * 1024:
-            files[safe] = z.read(info)
+            try:
+                files[safe] = z.read(info)          # при чтении проверяется и CRC файла
+            except (zipfile.BadZipFile, OSError):
+                raise UpdateError("Архив повреждён: скачайте его ещё раз.")
     return files, manifest if isinstance(manifest, dict) else {}
 
 
@@ -338,13 +349,44 @@ def notify_if_new():
         _save_state(st)
 
 
-def inspect_url(url):
-    if not re.match(r"^https?://", url or ""):
-        raise UpdateError("Ссылка должна начинаться с http:// или https://")
-    req = urllib.request.Request(url, headers={"User-Agent": "AI-Support-updater"})
+def _public_host(host):
+    """Отклоняет адреса внутренней сети, loopback, link-local и служебные: обновление не должно ходить внутрь."""
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        raise UpdateError("Не удалось разрешить имя хоста.")
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            raise UpdateError("Ссылка ведёт на внутренний или служебный адрес, это запрещено.")
+
+
+def _check_update_url(url):
+    from urllib.parse import urlsplit
+    parts = urlsplit(url or "")
+    if parts.scheme != "https":
+        raise UpdateError("Ссылка должна начинаться с https://")
+    if not parts.hostname:
+        raise UpdateError("Ссылка без адреса хоста.")
+    _public_host(parts.hostname)
+
+
+class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    """Каждый редирект проверяется заново: публичный адрес не должен перенаправить на внутренний."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _check_update_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def inspect_url(url):
+    _check_update_url(url)
+    req = urllib.request.Request(url, headers={"User-Agent": "AI-Support-updater"})
+    opener = urllib.request.build_opener(_CheckedRedirect, urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=30) as r:
             data = r.read(MAX_ZIP + 1)
+    except UpdateError:
+        raise
     except Exception as e:
         raise UpdateError("Не удалось скачать обновление: " + str(e)[:120])
     return inspect(data)

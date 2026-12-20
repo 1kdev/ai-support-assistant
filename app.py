@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
@@ -555,7 +556,7 @@ def api_answer_stream():
             yield line({"event": "error", "error": str(e), "status": e.status})
         except Exception as e:
             app.logger.exception(e)
-            yield line({"event": "error", "error": f"Внутренняя ошибка: {e}", "status": 500})
+            yield line({"event": "error", "error": f"Внутренняя ошибка сервера (код {_log_unexpected(e)}).", "status": 500})
 
     return Response(stream_with_context(generate()), mimetype="application/x-ndjson",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -711,7 +712,7 @@ def api_stale_scan():
     try:
         return jsonify(stale.scan(rebaseline=bool((request.get_json(silent=True) or {}).get("rebaseline"))))
     except Exception as e:
-        return error("Проверка не удалась: " + str(e), 502)
+        return error("Проверка не удалась (код %s)." % _log_unexpected(e), 502)
 
 
 @app.post("/api/stale/<flag_id>/dismiss")
@@ -1037,7 +1038,7 @@ def api_assistant_ask():
         except llm_client.LLMError as e:
             return error(str(e), 502)
     try:
-        answer, tokens, view = assistant.ask(text, data.get("chat"), photo=shots)
+        answer, tokens, view = assistant.ask(text, data.get("chat"), photo=shots, allow_lookup=auth_web.is_admin() and config.ASSISTANT_CODE_LOOKUP)
     except llm_client.LLMError as e:
         if shot_tokens:
             _count_assistant(shot_tokens)
@@ -1288,7 +1289,7 @@ def api_update_apply():
     except updater.UpdateError as e:
         return error(str(e))
     except Exception as e:
-        return error("Не удалось установить обновление: " + str(e)[:200], 500)
+        return error("Не удалось установить обновление (код %s)." % _log_unexpected(e), 500)
     result["restart"] = os.name != "nt" or True
     updater.restart()
     return jsonify(result)
@@ -1468,7 +1469,7 @@ def api_update_rollback():
     except updater.UpdateError as e:
         return error(str(e))
     except Exception as e:
-        return error("Не удалось откатить: " + str(e)[:200], 500)
+        return error("Не удалось откатить (код %s)." % _log_unexpected(e), 500)
     updater.restart()
     return jsonify(result)
 
@@ -1589,15 +1590,22 @@ def api_openrouter_activity():
         return error(str(e), 502)
 
 
+def _log_unexpected(e):
+    """Полная ошибка уходит в лог сервера, клиенту — только короткий код для поиска в логе."""
+    error_id = uuid.uuid4().hex[:8]
+    app.logger.exception("error_id=%s: %s", error_id, e)
+    return error_id
+
+
 @app.errorhandler(Exception)
 def handle_unexpected(e):
     """Любая непредвиденная ошибка: понятный ответ вместо падения."""
     if isinstance(e, HTTPException):            # 404, 405 и т.п. остаются сами собой, а не превращаются в «внутреннюю ошибку»
         return (jsonify({"error": e.description}), e.code) if request.path.startswith("/api/") else e
-    app.logger.exception(e)
+    error_id = _log_unexpected(e)
     if request.path.startswith("/api/"):
-        return error(f"Внутренняя ошибка: {e}", 500)
-    return f"Ошибка: {e}", 500
+        return error(f"Внутренняя ошибка сервера (код {error_id}). Подробности — в логе сервера.", 500)
+    return f"Ошибка сервера (код {error_id}).", 500
 
 
 # ---------- Команды в терминале сервера ----------

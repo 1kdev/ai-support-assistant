@@ -155,7 +155,7 @@ def _body(text, photo=""):
     return _cut(text) + (PHOTO_MARK + photo[:3500] if photo else "")
 
 
-def _system(chat, with_photo=False):
+def _system(chat, with_photo=False, allow_lookup=False):
     parts = [read_text(RULES_FILE) or DEFAULT_RULES]
     mem = read_text(MEMORY_FILE)
     if mem:
@@ -164,7 +164,7 @@ def _system(chat, with_photo=False):
         parts.append("Earlier in this conversation (notes):\n" + chat["summary"])
     if with_photo:
         parts.append(PHOTO_RULE)
-    if config.ASSISTANT_CODE_LOOKUP:
+    if allow_lookup:
         parts.append(TOOL_RULES + project_tools.overview())
     return "\n\n".join(parts)
 
@@ -204,7 +204,7 @@ def remember(text):
     return None
 
 
-def ask(text, chat_id=None, photo=""):
+def ask(text, chat_id=None, photo="", allow_lookup=False):
     """Возвращает (ответ, токены или None, если модель не вызывалась, чаты)."""
     with _lock:
         data = _load()
@@ -219,7 +219,7 @@ def ask(text, chat_id=None, photo=""):
         else:
             recent = chat["messages"][max(chat["summarized"], len(chat["messages"]) - config.ASSISTANT_CONTEXT_MESSAGES):]
             with_photo = bool(photo) or any(m.get("photo") for m in recent)
-            messages = [{"role": "system", "content": _system(chat, with_photo)}]
+            messages = [{"role": "system", "content": _system(chat, with_photo, allow_lookup)}]
             messages += [{"role": m["role"], "content": _body(m["content"], m.get("photo", ""))} for m in recent]
             messages.append({"role": "user", "content": _body(text, photo)})
             answer, tokens, looked, used = None, None, [], 0
@@ -227,7 +227,7 @@ def ask(text, chat_id=None, photo=""):
                 reply, t = llm_client.ask(messages, model=model(), max_tokens=config.ASSISTANT_MAX_TOKENS,
                                           temperature=config.ASSISTANT_TEMPERATURE)
                 tokens = _add(tokens, t)
-                cmds = project_tools.parse_commands(reply) if config.ASSISTANT_CODE_LOOKUP and rnd < config.ASSISTANT_LOOKUPS else None
+                cmds = project_tools.parse_commands(reply) if allow_lookup and rnd < config.ASSISTANT_LOOKUPS else None
                 if not cmds or used > config.ASSISTANT_LOOKUP_CHARS:
                     answer = reply
                     break
