@@ -7,7 +7,7 @@ import json
 import os
 import threading
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import config
 
@@ -234,6 +234,32 @@ def reply_branch(mode, chat_id, entry_id, skip=()):
     return list(reversed(branch if len(branch) <= 7 else branch[:6] + branch[-1:]))
 
 
+SUMMARY_LEN = 900    # столько знаков резюме ветки хранится в записи
+
+
+def _summary_cutoff():
+    """Записи раньше этого времени теряют резюме ветки. Формат времени записей сравнивается как строка."""
+    days = max(1, int(getattr(config, "BRANCH_SUMMARY_DAYS", 7) or 7))
+    return (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M")
+
+
+def branch_summary(entry):
+    """Сохранённое резюме ветки до этой записи (включая её родителя), если оно ещё не устарело. Иначе пусто."""
+    summary = (entry or {}).get("summary") or ""
+    if not summary or (entry.get("time") or "") < _summary_cutoff():
+        return ""
+    return summary
+
+
+def _prune_summaries(part):
+    """Устаревшие резюме удаляются, чтобы история окон не росла от них."""
+    cutoff = _summary_cutoff()
+    for chat in part["chats"]:
+        for entry in chat["entries"]:
+            if "summary" in entry and (entry.get("time") or "") < cutoff:
+                del entry["summary"]
+
+
 def recent_ids(mode, chat_id, n=3, skip=()):
     """Номера последних n записей окна с ответом (для сверки, какие шаблоны им уже давались)."""
     with _lock:
@@ -257,8 +283,9 @@ def clear_chat(mode, chat_id):
         return _view(part, chat)
 
 
-def add(mode, chat_id, project, question, answer, source, images=0, topic="", tone="", reply="", reply_id=""):
-    """Записать вопрос и ответ. topic: тема обращения (короткая фраза). Возвращает (номер окна, номер записи)."""
+def add(mode, chat_id, project, question, answer, source, images=0, topic="", tone="", reply="", reply_id="", summary=""):
+    """Записать вопрос и ответ. topic: тема обращения (короткая фраза). Возвращает (номер окна, номер записи).
+    summary: резюме ветки «Ответить» до этой записи; следующий ответ на неё продолжит его, а не соберёт заново."""
     with _lock:
         data = _load()
         part = data[mode]
@@ -271,6 +298,8 @@ def add(mode, chat_id, project, question, answer, source, images=0, topic="", to
             entry["reply"] = reply[:240]           # на какое сообщение отвечено («Ответить на это»): показывается цитатой над вопросом
         if reply_id:
             entry["reply_id"] = reply_id
+            if summary:
+                entry["summary"] = summary.strip()[:SUMMARY_LEN]
         if tone and tone != "calm":
             entry["tone"] = tone                   # тон клиента: спокойный не записывается, это обычный случай
         chat["entries"].append(entry)
@@ -289,6 +318,7 @@ def add(mode, chat_id, project, question, answer, source, images=0, topic="", to
         # (несколько запросов идут одновременно), и открытое окно не должно из-за этого переключаться
         if not part.get("current"):
             part["current"] = chat["id"]
+        _prune_summaries(part)
         _save(data)
         return chat["id"], entry["id"]
 

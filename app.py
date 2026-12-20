@@ -72,7 +72,7 @@ def _reply_id(reply):
     return entry_id if isinstance(entry_id, str) and len(entry_id) <= 64 else ""
 
 
-def _log(mode, data, project, question, answer, source, images=0, stats=None, topic_name="", tone=""):
+def _log(mode, data, project, question, answer, source, images=0, stats=None, topic_name="", tone="", summary=""):
     """Запись в локальную историю окна. Только если интерфейс прислал номер окна (chat).
     stats: токены и время ответа, показываются в истории. Ошибка истории никогда не ломает сам ответ."""
     if not data.get("chat"):
@@ -83,7 +83,7 @@ def _log(mode, data, project, question, answer, source, images=0, stats=None, to
                                          question or ("(скриншот без текста)" if images else ""),
                                          answer, source, images, topic_name, tone,
                                          reply=str(reply.get("answer") or "").strip() if isinstance(reply, dict) else "",
-                                         reply_id=_reply_id(reply))
+                                         reply_id=_reply_id(reply), summary=summary)
         if stats:
             chat_meta.set_stats(entry_id, stats)
         # «Спросить модель» после ответа из кэша: прежняя запись заменена новой, её в окне больше нет
@@ -206,6 +206,7 @@ def _answer_events(data, stream=True):
 
     # Цитата открывает свою ветку. Последние ответы окна нужны только для обычной отправки.
     history_pairs, skip_titles = [], set()
+    parent_summary = ""          # сохранённое резюме ветки до выбранного ответа (накопительное, см. chat_log.branch_summary)
     raw_reply = data.get("reply_to")
     entry_id = _reply_id(raw_reply)
     explicit_reply = isinstance(raw_reply, dict) and bool(entry_id or str(raw_reply.get("answer") or "").strip())
@@ -223,6 +224,7 @@ def _answer_events(data, stream=True):
                 branch = chat_log.reply_branch(mode, data["chat"], entry_id, skip)
                 if branch:
                     selected = branch[-1]
+                    parent_summary = chat_log.branch_summary(selected)
                     reply_to = {"question": prompt_builder.split_operator_note(selected.get("question", ""))[0][:800],
                                 "answer": selected["answer"][:2000]}
                 history_pairs = [(prompt_builder.split_operator_note(e.get("question", ""))[0][:600], e["answer"][:850])
@@ -300,7 +302,8 @@ def _answer_events(data, stream=True):
     with ThreadPoolExecutor(max_workers=4) as pool:
         f_lang = pool.submit(_timed, prompt_builder.detect_language, lang_src)
         f_goal = pool.submit(llm_client.client_goal, prev[0], prev[1], client_text, note, project,
-                             history=history_pairs if reply_to else (), summarize_branch=bool(reply_to)) if need_goal else None
+                             history=history_pairs if reply_to else (), summarize_branch=bool(reply_to),
+                             prev_summary=parent_summary) if need_goal else None
         if images:
             f_shots = pool.submit(llm_client.describe_images, images, question)
             try:
@@ -502,7 +505,8 @@ def _answer_events(data, stream=True):
         "log": _log(mode, data, project, raw_question,
                     "" if config.UNKNOWN_MARK in answer else answer,
                     "unknown" if config.UNKNOWN_MARK in answer else "model", len(images),
-                    stats={"tokens": tokens, "seconds": seconds, "timing": timing, "sources": sources[:14]}, topic_name=topic_name, tone=info["tone"]),
+                    stats={"tokens": tokens, "seconds": seconds, "timing": timing, "sources": sources[:14]}, topic_name=topic_name, tone=info["tone"],
+                    summary=ctx.get("branch_summary") or ""),
         "tokens": tokens,
         "usage": total,
         "screenshot_text": shots,

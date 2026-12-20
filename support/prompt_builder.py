@@ -1086,7 +1086,7 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
                  "Never switch to another topic, and never describe or quote the client's message "
                  "(do not write things like \"your message says only...\"):"]
         if branch_summary:
-            lines.append("Branch summary (context only): " + branch_summary[:650])
+            lines.append("Branch summary (context only): " + branch_summary[:900])
         else:
             if (reply_to.get("question") or "").strip():
                 lines.append("The client message that it answered: " + reply_to["question"].strip()[:240])
