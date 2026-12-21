@@ -65,6 +65,7 @@ def known_contacts():
         hosts.update(_host(u) for u in URL.findall(text))
         mails.update(m.lower() for m in MAIL.findall(text))
     hosts.update(_host(c) for c in __import__("support.projects", fromlist=["CONTACTS"]).CONTACTS.values())
+    mails.update(m.lower() for m in __import__("support.projects", fromlist=["EMAILS"]).EMAILS.values())
     with _lock:
         _known.update(stamp=stamp, hosts=hosts, mails=mails)
     return hosts, mails

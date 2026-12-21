@@ -762,10 +762,10 @@ $("save").onclick = async () => {
   if (!answer) { flash(t("Write the reply first")); return; }
   const last = state.last;
   let target = last.project;
-  if (last.source !== "cache" && $("project").value !== last.project &&
+  if (!last.cacheId && $("project").value !== last.project &&
       confirm(t("The reply was generated for project «{from}», but «{to}» is selected now. Save it to the cache of project «{to}»?\n\nOK: «{to}». Cancel: «{from}».", { from: last.project, to: $("project").value }))) target = $("project").value;
   try {
-    if (last.source === "cache") {
+    if (last.cacheId) {
       // the reply came from the cache: update the same entry
       await api("PUT", "/api/cache/" + last.cacheId, { answer });
     } else {
@@ -781,7 +781,7 @@ $("save").onclick = async () => {
     }
     if (state.editing && $("unknown-note").classList.contains("hidden")) setEditing(false);
     flash(t("Saved to cache"));
-    toast(t("Reply saved to the cache ({project})", { project: last.source === "cache" ? last.project : target }), { kind: "ok", icon: "database", target: { view: "cache" } });
+    toast(t("Reply saved to the cache ({project})", { project: last.cacheId ? last.project : target }), { kind: "ok", icon: "database", target: { view: "cache" } });
     lgSync();
   } catch (e) { flash(e.message); }
 };
@@ -1703,7 +1703,9 @@ async function loadCache() {
   try { data = await api("GET", "/api/cache?" + params); }
   catch (e) { $("c-count").textContent = e.message; return; }
   $("c-count").textContent = t("Entries: {n}", { n: data.entries.length });
-  $("c-list").replaceChildren(...data.entries.map(renderEntry));
+  const lost = data.entries.filter((e) => !e.project).length;
+  if (lost) $("c-count").textContent += " · " + t("without a project: {n} (please set the project)", { n: lost });
+  $("c-list").replaceChildren(...data.entries.map((e) => renderEntry(e, data.projects[e.group])));
 }
 
 function el(tag, className, text) {
@@ -1713,10 +1715,19 @@ function el(tag, className, text) {
   return node;
 }
 
-function renderEntry(entry) {
+function renderEntry(entry, names) {
   const card = el("div", "card");
   const modeName = entry.mode === "chat" ? t("chat") : "email";
-  card.append(el("div", "muted", entry.group + " · " + modeName + " · " + entry.date));
+  const head = el("div", "muted", entry.group + " · " + modeName + " · " + entry.date);
+  if ((names || []).length > 1) {                        // several projects in the group: every answer needs its own
+    const sel = el("select", ""); sel.style.marginLeft = "8px"; sel.setAttribute("aria-label", t("Project of the answer"));
+    if (!entry.project) sel.append(new Option(t("project not set: choose one"), ""));
+    names.forEach((n) => sel.append(new Option(n, n)));
+    sel.value = entry.project || "";
+    sel.onchange = async () => { try { await api("PUT", "/api/cache/" + entry.id, { project: sel.value }); loadCache(); } catch (e) { note.textContent = e.message; } };
+    head.append(sel);
+  }
+  card.append(head);
 
   const q = el("div", "quote mt", entry.question);
   const a = el("div", "answer mt", entry.answer);

@@ -4,10 +4,13 @@ The file can be edited by hand or in the interface (Settings > Texts > "Projects
 without a restart: the file modification time is checked on every request.
 
 Format:
-  groups     group -> {"title", "kb": file in kb/, "words": words for selecting rules by headings, "kb_common": common sections of the base}
+  groups     group -> {"title", "kb": file in kb/, "words": words for selecting rules by headings, "kb_common": common sections of the base,
+             "shared_answers": true if the projects are twins that differ only in interface, platform and support links: a cached answer of one
+             then serves the others with names and links replaced}
   projects   list of {"name", "group", "platform", "detect": regular expressions for the project hint,
-             "script_name": how the project is named in scripts/<group>.csv, "kb_section": how the section is named in kb/<file>}
-  platforms  platform -> {"contact": support page, "detect": regular expressions}
+             "script_name": how the project is named in scripts/<group>.csv, "kb_section": how the section is named in kb/<file>,
+             "aliases": other spellings of the name in templates and saved answers}
+  platforms  platform -> {"contact": support page, "email": support email, "detect": regular expressions}
   platform_aliases, services (names of third-party services: a cached answer about another service does not fit)
 """
 import json
@@ -21,6 +24,8 @@ FILE = config.BASE_DIR / "projects.json"
 
 GROUPS, GROUP_WORDS, PROJECTS, CONTACTS, SCRIPT_NAMES, KB_SECTIONS, PLATFORM_ALIASES = {}, {}, {}, {}, {}, {}, {}
 SERVICES, KB_COMMON = [], []
+EMAILS, ALIASES = {}, {}
+SHARED = set()        # groups with "shared_answers"
 _DETECT, _PLATFORM_WORDS = {}, {}
 _lock = threading.Lock()
 _mtime = None
@@ -68,8 +73,13 @@ def _apply(data):
         d.clear()
     SERVICES[:] = [str(b) for b in data.get("services", [])]
     KB_COMMON[:] = []
+    SHARED.clear()
+    EMAILS.clear()
+    ALIASES.clear()
     for g, v in data["groups"].items():
         GROUPS[g] = v["kb"]
+        if v.get("shared_answers") is True:
+            SHARED.add(g)
         GROUP_WORDS[g] = tuple(w.lower() for w in v.get("words", [g]))
         KB_COMMON.extend(v.get("kb_common", []))
     for p in data["projects"]:
@@ -78,10 +88,13 @@ def _apply(data):
             SCRIPT_NAMES[p["name"]] = p["script_name"]
         if p.get("kb_section"):
             KB_SECTIONS[p["name"]] = p["kb_section"]
+        ALIASES[p["name"]] = tuple(str(a) for a in p.get("aliases", []) if str(a).strip())
         _DETECT[p["name"]] = list(p.get("detect", []))
     for name, v in (data.get("platforms") or {}).items():
         if v.get("contact"):
             CONTACTS[name] = v["contact"]
+        if v.get("email"):
+            EMAILS[name] = v["email"]
         _PLATFORM_WORDS[name] = list(v.get("detect", [])) + [_re.escape(name.lower())]
     PLATFORM_ALIASES.update(data.get("platform_aliases") or {})
 

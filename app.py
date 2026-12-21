@@ -280,7 +280,7 @@ def _answer_events(data, stream=True):
 
     # 1. First the cache of approved answers.
     if not data.get("skip_cache") and not images and not note and not history_pairs and not reply_to and not web:   # the cache is not used when there is an operator comment
-        hit = cache.find_similar(question, group, mode)
+        hit = cache.find_similar(question, group, mode, project)
         # A different third-party service in the question: the cached answer does not fit, go to the model.
         if hit and textsub.services_in(question) != textsub.services_in(hit[0]["question"]):
             hit = None
@@ -288,7 +288,7 @@ def _answer_events(data, stream=True):
             hit = None
         if hit:
             entry, score = hit
-            cached_answer = textsub.adapt_answer(entry["answer"], project)
+            cached_answer = entry["answer"]          # an answer of a twin already has the names and links of this project
             info, topic_tokens = _topic_result(f_topic)
             topic_name = info["topic"]
             if topic_tokens:
@@ -303,7 +303,7 @@ def _answer_events(data, stream=True):
                 "tokens": topic_tokens,
                 "answer": cached_answer,
                 "cached_question": entry["question"],
-                "cache_id": entry["id"],
+                "cache_id": "" if entry.get("foreign") else entry["id"],      # an edited twin answer is saved as a new entry of this project
                 "score": score,
                 "unknown": False,
                 "seconds": seconds,
@@ -1207,7 +1207,10 @@ def api_cache_list():
         mode=request.args.get("mode") or None,
         search=request.args.get("q") or None,
     )
-    return jsonify({"entries": entries})
+    names = {}
+    for name in projects.PROJECTS:
+        names.setdefault(projects.group_of(name), []).append(name)
+    return jsonify({"entries": [{**e, "project": cache.owner(e)} for e in entries], "projects": names})
 
 
 @app.post("/api/cache")
@@ -1224,7 +1227,7 @@ def api_cache_add():
         return error(tr("Both a question and an answer are required."))
     if config.UNKNOWN_MARK in answer:
         return error(tr("The answer \"{mark}\" cannot be saved. Enter a real answer.", mark=config.UNKNOWN_MARK))
-    entry = cache.add(projects.group_of(project), mode, question, answer)
+    entry = cache.add(projects.group_of(project), mode, question, answer, project)
     _BG.submit(prompt_builder.warm_index)
     return jsonify({"entry": entry})
 
@@ -1243,6 +1246,7 @@ def api_cache_update(entry_id):
         entry_id,
         question=(data.get("question") or "").strip(),
         answer=(data.get("answer") or "").strip(),
+        project=data.get("project"),
     )
     if not entry:
         return error(tr("Entry not found."), 404)

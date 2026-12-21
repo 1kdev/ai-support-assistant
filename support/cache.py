@@ -6,6 +6,7 @@ and if nothing matches, searches by meaning via embeddings (find_by_meaning).
 """
 import json
 import os
+import re
 import threading
 import uuid
 from datetime import datetime
@@ -13,7 +14,7 @@ from datetime import datetime
 from rapidfuzz import fuzz
 
 import config
-from support import kb_search
+from support import kb_search, projects, textsub
 
 _lock = threading.Lock()
 
@@ -37,35 +38,136 @@ def _normalize(text):
     return " ".join(text.lower().split())
 
 
-def find_similar(question, group, mode):
-    """Finds the most similar saved question within its own group and mode.
-
-    Returns (entry, score 0-100) or None if nothing is above the threshold.
-    """
-    target = _normalize(question)
-    best, best_score = None, 0
-    for entry in _load():
-        if entry["group"] != group or entry["mode"] != mode:
-            continue
-        score = fuzz.token_sort_ratio(target, _normalize(entry["question"]))
-        if score > best_score:
-            best, best_score = entry, score
-    if best and best_score >= config.CACHE_THRESHOLD:
-        return best, round(best_score)
-    return find_by_meaning(question, group, mode)
+def _words(text):
+    return [w for w in (x.strip("?!.,;:…\"'()«»“”¿¡") for x in text.lower().replace("’", "'").split()) if w]
 
 
-def find_by_meaning(question, group, mode):
-    """Search by meaning: the same question in other words. Returns (entry, score 0-100) or None."""
+# Pairs that reverse or change the answer: such questions look almost the same by characters
+_OPPOSITES = [(re.compile(a), re.compile(b)) for a, b in (
+    (r"\bon\b", r"\boff\b"), (r"\benabl", r"\bdisabl"), (r"\bactivat", r"\bdeactivat"), (r"\bopen", r"\bclos"),
+    (r"\bstart|\bresum", r"\bstop|\bpaus"), (r"\badd", r"\bremov|\bdelet"), (r"\bbuy", r"\bsell"), (r"\bdeposit", r"\bwithdr[ae]w"),
+    (r"\b(?:log|sign)[ -]?in\b", r"\b(?:log|sign)[ -]?out\b"), (r"\bconnect", r"\bdisconnect"), (r"\bincreas", r"\b(?:de|re)(?:creas|duc)"),
+    (r"\binstall", r"\buninstall"), (r"\bsubscrib", r"\bunsubscrib|\bcancel"), (r"\block", r"\bunlock"), (r"\bupgrad", r"\bdowngrad"),
+    (r"\bshow", r"\bhid[ei]"), (r"\bimport(?!ant)", r"\bexport"), (r"\bminim|\bmin\b", r"\bmaxim|\bmax\b"), (r"\bbefore\b", r"\bafter\b"),
+    (r"\bmonth", r"\byear|\bannual"), (r"\bios\b|\biphone|\bipad", r"\bandroid"), (r"\b(?:real|live)\b", r"\bdemo"), (r"\bprofit", r"\bloss|\blos[et]"),
+    (r"\bвключ", r"\b(?:вы|от)ключ"), (r"\bоткры", r"\bзакры"), (r"\bподключ", r"\bотключ"), (r"\bдобав", r"\bудал|\bубра"),
+    (r"\bкуп|\bпокуп", r"\bпрода"), (r"\bпополн", r"\bвыв[оеё]"), (r"\bвойти|\bвход", r"\bвыйти|\bвыход"), (r"\bувелич", r"\bуменьш"),
+)]
+_NEGATION = re.compile(r"\b(?:not|no|never|without|cannot)\b|n't\b|\b(?:не|нет|нельзя|без)\b")
+
+
+def _numbers(text):
+    return set(re.findall(r"\d+(?:[.,]\d+)*", text))
+
+
+def _conflict(a, b, negation=False):
+    """The questions are certainly about different things: numbers differ, or one says "on" and the other "off". No model needed.
+    negation: compare negation too ("I can" and "I can't"), for questions made of almost the same words."""
+    a, b = a.lower().replace("’", "'"), b.lower().replace("’", "'")
+    if _numbers(a) != _numbers(b):
+        return True
+    for x, y in _OPPOSITES:
+        ax, ay, bx, by = bool(x.search(a)), bool(y.search(a)), bool(x.search(b)), bool(y.search(b))
+        if (ax and not ay and by and not bx) or (ay and not ax and bx and not by):
+            return True
+    return negation and bool(_NEGATION.search(a)) != bool(_NEGATION.search(b))
+
+
+def _siblings(group):
+    return [n for n in projects.PROJECTS if projects.group_of(n) == group]
+
+
+def owner(entry):
+    """Project of an entry. If it is not set: the only project of the group, or an empty string (unknown)."""
+    if entry.get("project"):
+        return entry["project"]
+    names = _siblings(entry["group"])
+    return names[0] if len(names) == 1 else ""
+
+
+def for_project(entries, project):
+    """Entries usable by a project: its own word for word, those of its twins (projects.SHARED) with names and links replaced.
+    An entry of a twin has "foreign": True and is a copy: the saved answer must not be edited through it."""
+    own, twins = [], []
+    for e in entries:
+        if owner(e) == project:
+            own.append(e)
+        elif e["group"] in projects.SHARED:
+            answer = textsub.transfer(e["answer"], project)
+            if answer is not None:
+                twins.append({**e, "answer": answer, "question": textsub.rename(e["question"], project),
+                              "indexed": e["question"], "foreign": True})
+    return own + twins
+
+
+def assign_projects():
+    """For older entries without a project: the project from the chat history (the same model reply) or the only name in the text.
+    If it cannot be determined, the entry stays without a project: it is not served as its own, the operator picks the project. Returns how many were filled."""
+    if all(owner(e) for e in _load()):
+        return 0
+    from support import chat_log
+    seen = {}
+    for part in (chat_log._load().get(m, {}) for m in chat_log.MODES):
+        for chat in part.get("chats", []):
+            for e in chat.get("entries", []):
+                if e.get("answer") and e.get("source") != "cache":      # a reply from the cache may have had its name replaced
+                    seen.setdefault(_normalize(e["answer"]), set()).add(e.get("project"))
+    filled = 0
+    with _lock:
+        entries = _load()
+        for entry in entries:
+            if owner(entry):
+                continue
+            names = _siblings(entry["group"])
+            found = seen.get(_normalize(entry["answer"]), set()) & set(names)
+            if len(found) != 1:
+                text = re.sub(r"\s+", "", (entry["question"] + " " + entry["answer"]).lower())
+                found = {n for n in names if any(re.sub(r"\s+", "", a.lower()) in text for a in (n, projects.SCRIPT_NAMES.get(n, n)))}
+            if len(found) == 1:
+                entry["project"] = found.pop()
+                filled += 1
+        if filled:
+            _save(entries)
+    return filled
+
+
+def find_similar(question, group, mode, project):
+    """Looks for a saved question of the same project and mode. Returns (entry, score 0-100) or None.
+
+    The same question (ignoring case and punctuation) is served at once. One that is similar by characters but not the same:
+    only if there is no obvious contradiction and the helper model confirmed that the answer fits. Otherwise the search by meaning."""
+    target, words = _normalize(question), _words(question)
+    usable = for_project([e for e in _load() if e["group"] == group and e["mode"] == mode], project)
+    rejected = set()
+    for foreign in (False, True):                  # first the answers of the project itself, then of its twins
+        near = []
+        for entry in usable:
+            if bool(entry.get("foreign")) != foreign:
+                continue
+            if target == _normalize(entry["question"]) or (words and words == _words(entry["question"])):
+                return entry, 100
+            score = fuzz.token_sort_ratio(target, _normalize(entry["question"]))
+            if score >= config.CACHE_THRESHOLD and not _conflict(question, entry["question"], negation=True):
+                near.append((score, entry))
+        if near:
+            score, entry = max(near, key=lambda x: x[0])
+            if _same_question(question, entry["question"]):
+                return entry, min(99, round(score))
+            rejected.add(entry["id"])              # the model is not asked about the same entry twice
+    return find_by_meaning(question, [e for e in usable if e["id"] not in rejected])
+
+
+def find_by_meaning(question, entries):
+    """Search by meaning among usable entries: the same question in other words. Returns (entry, score 0-100) or None."""
     if not getattr(config, "CACHE_SEMANTIC", False):
         return None
-    entries = [e for e in _load() if e["group"] == group and e["mode"] == mode]
+    entries = [e for e in entries if not _conflict(question, e["question"])]
     if not entries:
         return None
     try:
-        scores, _ = kb_search.rank(question, [e["question"] for e in entries])
+        scores, _ = kb_search.rank(question, [e.get("indexed") or e["question"] for e in entries])
     except kb_search.SearchError:
-        return None        # search unavailable: the question simply goes to the model
+        return None        # search is unavailable: the question simply goes to the model
     best = max(range(len(entries)), key=lambda i: scores[i])
     if scores[best] >= config.CACHE_SEMANTIC_THRESHOLD and _same_question(question, entries[best]["question"]):
         return entries[best], round(scores[best] * 100)
@@ -79,6 +181,7 @@ def _same_question(a, b):
         from services import llm_client
         text, _ = llm_client.ask([{"role": "user", "content":
             "Would one and the same support answer fully answer both client messages, with nothing missing or extra? "
+            "Reply NO if they ask for opposite actions, about different products or details, or are written in different languages. "
             "Reply YES or NO only.\n\nMessage 1: " + a[:600] + "\n\nMessage 2: " + b[:600]}],
             max_tokens=3, temperature=0, fast=True, session="cache-check")
         return (text or "").strip().upper().startswith("YES")
@@ -86,14 +189,15 @@ def _same_question(a, b):
         return False
 
 
-def add(group, mode, question, answer):
+def add(group, mode, question, answer, project=""):
     """Saves a confirmed answer. An identical question is overwritten."""
     with _lock:
         entries = _load()
         for entry in entries:
-            same_place = entry["group"] == group and entry["mode"] == mode
+            same_place = entry["group"] == group and entry["mode"] == mode and owner(entry) in ("", project)
             if same_place and _normalize(entry["question"]) == _normalize(question):
                 entry["answer"] = answer
+                entry["project"] = project
                 entry["date"] = _now()
                 _save(entries)
                 return entry
@@ -101,6 +205,7 @@ def add(group, mode, question, answer):
             "id": uuid.uuid4().hex[:12],
             "group": group,
             "mode": mode,
+            "project": project,
             "question": question,
             "answer": answer,
             "date": _now(),
@@ -110,7 +215,7 @@ def add(group, mode, question, answer):
         return entry
 
 
-def update(entry_id, question=None, answer=None):
+def update(entry_id, question=None, answer=None, project=None):
     with _lock:
         entries = _load()
         for entry in entries:
@@ -119,6 +224,8 @@ def update(entry_id, question=None, answer=None):
                     entry["question"] = question
                 if answer:
                     entry["answer"] = answer
+                if project in projects.PROJECTS and projects.group_of(project) == entry["group"]:
+                    entry["project"] = project
                 entry["date"] = _now()
                 _save(entries)
                 return entry

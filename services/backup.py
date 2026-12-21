@@ -144,7 +144,7 @@ def export_cache():
 
 def import_cache(raw):
     """Adds entries from an exported file to the cache; identical questions are not duplicated. Returns (added, skipped)."""
-    from support import cache
+    from support import cache, projects
     try:
         entries = json.loads(raw)
     except ValueError:
@@ -153,17 +153,21 @@ def import_cache(raw):
         entries = entries.get("entries", [])
     if not isinstance(entries, list):
         raise ValueError(tr("The file has no list of answers."))
-    have = {(e["group"], e["mode"], cache._normalize(e["question"])) for e in cache.list_entries()}
+    have = {(e["group"], e["mode"], cache.owner(e), cache._normalize(e["question"])) for e in cache.list_entries()}
     added = skipped = 0
     for e in entries:
         if not isinstance(e, dict) or not all(isinstance(e.get(k), str) and e.get(k) for k in ("group", "mode", "question", "answer")):
             skipped += 1
             continue
-        key = (e["group"], e["mode"], cache._normalize(e["question"]))
+        project = str(e.get("project") or "")
+        if project not in projects.PROJECTS or projects.group_of(project) != e["group"]:
+            project = ""
+        key = (e["group"], e["mode"], cache.owner({"group": e["group"], "project": project}), cache._normalize(e["question"]))
         if key in have or e["group"] not in ("apps", "nestly") or e["mode"] not in ("chat", "email"):
             skipped += 1
             continue
-        cache.add(e["group"], e["mode"], e["question"], e["answer"])
+        cache.add(e["group"], e["mode"], e["question"], e["answer"], project)
         have.add(key)
         added += 1
+    cache.assign_projects()
     return added, skipped

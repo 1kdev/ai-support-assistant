@@ -74,4 +74,6 @@ def start():
     if _started:
         return
     _started = True
+    from support import cache
+    threading.Thread(target=cache.assign_projects, name="cache-projects", daemon=True).start()
     threading.Thread(target=_loop, name="jobs", daemon=True).start()

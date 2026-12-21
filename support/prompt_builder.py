@@ -626,8 +626,8 @@ def rank_knowledge(group, project, question, skip_saved=()):
     chunks = kb_chunks(group, project)
     scripts = script_blocks(group, project)
     searchable = [c for c in chunks if not c["always"]]
-    saved = [e for e in cache.list_entries(group=group) if e["id"] not in skip_saved]   # answers confirmed by the operator, chat and email
-    texts = [c["text"] for c in searchable] + scripts + [e["question"] for e in saved]
+    saved = [e for e in cache.for_project(cache.list_entries(group=group), project) if e["id"] not in skip_saved]   # answers confirmed by the operator, chat and email
+    texts = [c["text"] for c in searchable] + scripts + [e.get("indexed") or e["question"] for e in saved]
     base = len(texts)
     # rules and guide sections are scored with the same question vector; those without a vector yet do not delay the answer
     extra = _extra_texts(group)
@@ -775,9 +775,9 @@ def select_knowledge(group, project, question, language="", ranked=None, wide=Fa
     return kb_text, scripts_text, stats, similar, sources, used_texts
 
 
-def similar_saved_fuzzy(question, group, skip_saved=()):
+def similar_saved_fuzzy(question, group, project, skip_saved=()):
     """Similar answers from the cache without embeddings (when the semantic search is off or unavailable)."""
-    saved = [e for e in cache.list_entries(group=group) if e["id"] not in skip_saved]
+    saved = [e for e in cache.for_project(cache.list_entries(group=group), project) if e["id"] not in skip_saved]
     saved.sort(key=lambda e: fuzz.token_set_ratio(question.lower(), e["question"].lower()), reverse=True)
     return saved[: config.SAVED_TOP]
 
@@ -1132,7 +1132,7 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
 
     user_parts = [volatile] if volatile else []        # region, screenshot rule, language: after the knowledge base, at the start of the user message
     # Answers the operator saved to the cache for similar questions: the model relies on them.
-    similar = found[3] if found else similar_saved_fuzzy(match, group, skip_saved)
+    similar = found[3] if found else similar_saved_fuzzy(match, group, project, skip_saved)
     if goal and similar:
         # saved answers about another matter with the same device ("Nestly payment" instead of "Wi-Fi connection") only confuse the model
         similar = [e for e in similar if _goal_words(goal) & _goal_words(e["question"])]
@@ -1180,7 +1180,8 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
                           f"may name other apps as examples, replace that name with \"{project}\".")
     platform = projects.platform_of(project)
     if platform:
-        user_parts.append(f"Platform: {platform}")
+        support = ", ".join(x for x in (projects.CONTACTS.get(platform), projects.EMAILS.get(platform)) if x)
+        user_parts.append(f"Platform: {platform}" + (f" (official platform support: {support}; use only these contacts of the platform)" if support else ""))
     if mode == "email":
         other = "Nestly" if group == "apps" else "Pebble Labs"
         user_parts.append(
