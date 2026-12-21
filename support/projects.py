@@ -1,20 +1,21 @@
-"""Проекты, их группы и платформы. Всё берётся из файла projects.json в корне проекта.
+"""Projects, their groups and platforms. Everything is read from projects.json in the project root.
 
-Файл можно править вручную или в интерфейсе (Настройки → Тексты → «Проекты»). Изменения подхватываются
-без перезапуска: при каждом запросе проверяется время изменения файла.
+The file can be edited by hand or in the interface (Settings > Texts > "Projects"). Changes are picked up
+without a restart: the file modification time is checked on every request.
 
-Формат:
-  groups     группа -> {"title", "kb": файл в kb/, "words": слова для отбора правил по заголовкам, "kb_common": общие разделы базы}
-  projects   список {"name", "group", "platform", "detect": регулярные выражения для подсказки проекта,
-             "script_name": как проект назван в scripts/<группа>.csv, "kb_section": как назван раздел в kb/<файл>}
-  platforms  платформа -> {"contact": страница поддержки, "detect": регулярные выражения}
-  platform_aliases, services (названия сторонних сервисов: ответ из кэша про другой сервис не подходит)
+Format:
+  groups     group -> {"title", "kb": file in kb/, "words": words for selecting rules by headings, "kb_common": common sections of the base}
+  projects   list of {"name", "group", "platform", "detect": regular expressions for the project hint,
+             "script_name": how the project is named in scripts/<group>.csv, "kb_section": how the section is named in kb/<file>}
+  platforms  platform -> {"contact": support page, "detect": regular expressions}
+  platform_aliases, services (names of third-party services: a cached answer about another service does not fit)
 """
 import json
 import re as _re
 import threading
 
 import config
+from services.i18n import tr
 
 FILE = config.BASE_DIR / "projects.json"
 
@@ -30,35 +31,35 @@ class ProjectsError(ValueError):
 
 
 def parse(text):
-    """Проверяет текст projects.json. Возвращает словарь или бросает ProjectsError с понятной причиной."""
+    """Validates the text of projects.json. Returns a dict or raises ProjectsError with a clear reason."""
     try:
         data = json.loads(text)
     except json.JSONDecodeError as e:
-        raise ProjectsError(f"Ошибка в JSON, строка {e.lineno}: {e.msg}") from None
+        raise ProjectsError(tr("JSON error, line {line}: {msg}", line=e.lineno, msg=e.msg)) from None
     groups, items = data.get("groups"), data.get("projects")
     if not isinstance(groups, dict) or not groups:
-        raise ProjectsError("Нужен раздел \"groups\" хотя бы с одной группой.")
+        raise ProjectsError(tr("A \"groups\" section with at least one group is required."))
     if not isinstance(items, list) or not items:
-        raise ProjectsError("Нужен список \"projects\" хотя бы с одним проектом.")
+        raise ProjectsError(tr("A \"projects\" list with at least one project is required."))
     for g, v in groups.items():
         if not _re.fullmatch(r"[a-z0-9_-]{1,40}", g):
-            raise ProjectsError(f"Имя группы «{g}»: только латиница в нижнем регистре, цифры, - и _.")
+            raise ProjectsError(tr("Group name \"{g}\": only lowercase Latin letters, digits, - and _.", g=g))
         if not isinstance(v, dict) or not str(v.get("kb", "")).endswith(".md") or "/" in str(v.get("kb")):
-            raise ProjectsError(f"У группы «{g}» нужен \"kb\": имя файла базы знаний вида name.md.")
+            raise ProjectsError(tr("Group \"{g}\" needs \"kb\": a knowledge-base file name like name.md.", g=g))
     names = set()
     for p in items:
         if not isinstance(p, dict) or not str(p.get("name", "")).strip():
-            raise ProjectsError("У каждого проекта нужно поле \"name\".")
+            raise ProjectsError(tr("Every project needs a \"name\" field."))
         if p["name"] in names:
-            raise ProjectsError(f"Проект «{p['name']}» указан дважды.")
+            raise ProjectsError(tr("Project \"{name}\" is listed twice.", name=p["name"]))
         names.add(p["name"])
         if p.get("group") not in groups:
-            raise ProjectsError(f"У проекта «{p['name']}» группа «{p.get('group')}» не описана в \"groups\".")
+            raise ProjectsError(tr("Project \"{name}\": group \"{group}\" is not described in \"groups\".", name=p["name"], group=p.get("group")))
         for rx in p.get("detect", []):
             try:
                 _re.compile(rx)
             except _re.error as e:
-                raise ProjectsError(f"У проекта «{p['name']}» неверное выражение «{rx}»: {e}") from None
+                raise ProjectsError(tr("Project \"{name}\" has an invalid expression \"{rx}\": {err}", name=p["name"], rx=rx, err=e)) from None
     return data
 
 
@@ -86,7 +87,7 @@ def _apply(data):
 
 
 def refresh():
-    """Перечитывает projects.json, если файл изменился. Ошибка в файле не роняет сайт: остаётся прошлая версия."""
+    """Re-reads projects.json if the file changed. An error in the file does not bring the site down: the previous version stays."""
     global _mtime
     try:
         m = FILE.stat().st_mtime
@@ -102,7 +103,7 @@ def refresh():
         except ProjectsError as e:
             if _mtime is None:
                 raise RuntimeError(f"projects.json: {e}") from None
-            print(f"projects.json не применён: {e}")
+            print(f"projects.json not applied: {e}")
         _mtime = m
 
 
@@ -117,11 +118,11 @@ def platform_of(project):
     return PROJECTS[project][1]
 
 
-# ---------- Подсказка проекта по тексту вопроса (локально, токены не тратятся) ----------
+# ---------- Project hint from the question text (local, spends no tokens) ----------
 
 def guess(text, current=""):
-    """Какому проекту похож вопрос клиента. Возвращает {"project", "candidates", "reason"} или None, если текущий проект подходит
-    (или уверенности нет). Правило простое: слова проекта ("detect") и названия его платформы в тексте."""
+    """Which project the client question resembles. Returns {"project", "candidates", "reason"} or None if the current project fits
+    (or there is no confidence). The rule is simple: the project words ("detect") and its platform names in the text."""
     low = (text or "").lower()
     if len(low) < 6:
         return None
@@ -150,5 +151,5 @@ def guess(text, current=""):
         return None
     candidates = [n for n, p in score.items() if p == best]
     if current in candidates or (current in score and score[current] >= best - 1):
-        return None                     # выбранный проект тоже подходит: не мешаем
+        return None                     # the selected project fits too: do not interfere
     return {"project": candidates[0], "candidates": candidates, "reason": why.get(candidates[0], "")}

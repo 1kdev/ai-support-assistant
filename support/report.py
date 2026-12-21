@@ -1,7 +1,7 @@
-"""Отчёт по обращениям: какие темы встречаются чаще всего и на какие вопросы модель не нашла ответа («НЕ_ЗНАЮ»).
+"""Report on requests: which topics are the most frequent and which questions the model found no answer to (the UNKNOWN marker).
 
-Всё берётся из локальной истории окон (data/chat_log.json). Темы старых записей можно проставить кнопкой «Разметить
-старые обращения»: это недорогие запросы служебной модели.
+Everything comes from the local window history (data/chat_log.json). Topics of old entries can be filled in with the "Tag
+old requests" button: these are cheap service-model requests.
 """
 import json
 import os
@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import config
+from services.i18n import current_lang, tr
 from support import chat_log, prompt_builder, stats_log, topic
 
 GAPS_FILE = config.DATA_DIR / "gaps.json"
@@ -43,7 +44,7 @@ def _time(text):
 
 
 def _rows(days):
-    """Записи за последние days дней и за такой же период перед ними (days=0: за всё время)."""
+    """Entries for the last `days` days and for the same period before them (days=0: all time)."""
     now = datetime.now()
     start = now - timedelta(days=days) if days else None
     before = start - timedelta(days=days) if days else None
@@ -80,7 +81,7 @@ def topics(days=30):
 
 
 def gaps(days=30):
-    """Вопросы, на которые модель ответила «НЕ_ЗНАЮ» и которые вы ещё не закрыли."""
+    """Questions the model answered with the UNKNOWN marker and that you have not closed yet."""
     with _lock:
         resolved = set(_load()["resolved"])
     cur, _ = _rows(days)
@@ -93,7 +94,7 @@ def gaps(days=30):
     items.sort(key=lambda i: i["time"], reverse=True)
     groups = {}
     for i in items:
-        groups.setdefault(i["topic"] or "без темы", []).append(i["id"])
+        groups.setdefault(i["topic"] or tr("no topic"), []).append(i["id"])
     return {"items": items, "groups": sorted(({"topic": t, "title": topic.title(t), "count": len(v)} for t, v in groups.items()), key=lambda g: -g["count"])}
 
 
@@ -106,14 +107,15 @@ def resolve(entry_ids):
 
 
 def backfill(limit=60):
-    """Проставляет темы записям без темы (новые первыми). Возвращает {"done", "remaining", "tokens"}."""
+    """Sets topics on entries without one (newest first). Returns {"done", "remaining", "tokens"}."""
+    lang = current_lang()          # the worker threads below have no request: pass the language explicitly
     todo = [(e["id"], prompt_builder.split_operator_note(e.get("question", ""))[0] or e.get("question", ""))
             for e in stats_log.all_items() if not e.get("topic") and e.get("question")]
     todo.reverse()
     batch = todo[:limit]
     mapping, total = {}, {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0, "cost": 0.0}
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for (eid, _), (name, tokens) in zip(batch, pool.map(lambda x: topic.detect(x[1]), batch)):
+        for (eid, _), (name, tokens) in zip(batch, pool.map(lambda x: topic.detect(x[1], lang=lang), batch)):
             if name:
                 mapping[eid] = name
             if tokens:

@@ -1,10 +1,10 @@
-"""Обучение на ваших правках: чем отправленный ответ отличается от того, что написала модель.
+"""Learning from your edits: how the sent answer differs from what the model wrote.
 
-Когда вы копируете ответ, сайт запоминает пару «черновик модели → то, что ушло клиенту». Правки накапливаются
-(data/edits.json), считается доля ответов, которые вы отправляете без правок. Кнопка «Найти правила в правках»
-отправляет несколько последних правок служебной модели: она ищет повторяющиеся привычки (тон, структура, что вы всегда
-убираете или добавляете) и предлагает правила. Дальше всё как в «Оценить ответ»: правило добавляется само или ждёт вашего решения.
-Пока вы кнопку не нажали, токены не тратятся.
+When you copy an answer, the site remembers the pair "model draft -> what went to the client". Edits accumulate
+(data/edits.json) and the share of answers you send without edits is computed. The "Find rules in edits" button
+sends several of the latest edits to the service model: it looks for recurring habits (tone, structure, what you always
+remove or add) and proposes rules. After that it works as in "Rate answer": the rule is added automatically or waits for your decision.
+Until you press the button, no tokens are spent.
 """
 import json
 import os
@@ -16,13 +16,14 @@ from rapidfuzz import fuzz
 
 import config
 from services import events, llm_client
+from services.i18n import tr
 from support import feedback, projects, prompt_builder
 
 FILE = config.DATA_DIR / "edits.json"
 _lock = threading.RLock()
-SAME = 96                 # похожесть (0-100), выше которой отправленный текст считается тем же самым
-BATCH = 8                 # сколько правок разбирается за один раз
-NUDGE = 5                 # после стольких новых правок предлагаем их разобрать
+SAME = 96                 # similarity (0-100) above which the sent text counts as the same
+BATCH = 8                 # how many edits are analysed at once
+NUDGE = 5                 # after this many new edits we suggest analysing them
 
 ANALYZE_RULES = """You study how a support operator edits an AI's draft replies before sending them. You get several triples (client message, AI draft, text the operator actually sent) and the rules that already exist.
 Find 0 to 3 recurring or clearly general habits (tone, structure, wording to avoid, things the operator always removes or adds) and turn each into ONE reusable rule for the AI: an imperative English sentence up to 35 words, specific and checkable.
@@ -51,7 +52,7 @@ def _save(data):
 
 
 def record(mode, project, question, original, final, entry="", chat="", topic=""):
-    """Вызывается, когда ответ скопирован. Возвращает {"changed": bool, "ratio": 0..100}."""
+    """Called when the answer is copied. Returns {"changed": bool, "ratio": 0..100}."""
     original, final = (original or "").strip(), (final or "").strip()
     if not final:
         return {"changed": False, "ratio": 100}
@@ -75,7 +76,7 @@ def record(mode, project, question, original, final, entry="", chat="", topic=""
         new = sum(1 for i in data["items"] if i.get("changed") and i.get("status") == "new")
         _save(data)
     if changed and new and new % NUDGE == 0:
-        events.push(f"Накопилось правок ответов: {new}. Можно найти в них повторяющиеся правила.", {"settings": "feedback"}, "info")
+        events.push(tr("Answer edits accumulated: {n}. You can look for recurring rules in them.", n=new), {"settings": "feedback"}, "info")
     return {"changed": changed, "ratio": ratio}
 
 
@@ -95,7 +96,7 @@ def items(limit=25):
 
 
 def analyze():
-    """Разбирает до BATCH новых правок. Возвращает ({"proposals": [...], "used": n}, токены или None)."""
+    """Analyses up to BATCH new edits. Returns ({"proposals": [...], "used": n}, tokens or None)."""
     with _lock:
         data = _load()
         batch = [i for i in reversed(data["items"]) if i.get("changed") and i.get("status") == "new"][:BATCH]
@@ -114,7 +115,7 @@ def analyze():
         parts = [p.strip() for p in line.split("|", 3)]
         if len(parts) != 4:
             continue
-        item = feedback.add_proposal(parts[1].lower(), parts[2].lower(), parts[3], "Из ваших правок ответов", kind="edits")
+        item = feedback.add_proposal(parts[1].lower(), parts[2].lower(), parts[3], tr("From your answer edits"), kind="edits")
         if item:
             proposals.append(item)
     with _lock:

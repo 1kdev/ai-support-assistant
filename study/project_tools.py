@@ -1,9 +1,9 @@
-"""Просмотр кода проекта для ассистента: экономно, по запросу, только чтение.
+"""Project code viewing for the assistant: economical, on request, read-only.
 
-Модель не получает файлы целиком. Она видит краткую карту проекта (overview) и сама просит нужное строками:
-  READ: имя_функции | путь | путь:от-до | путь:функция      FIND: текст или маршрут
-Сервер находит функцию по индексу (ast для .py, поиск `function`/`const x =` в index.html), отдаёт только её тело
-с номерами строк и общий потолок знаков. Доступ: коды проекта и rules/*.md; не отдаются .env, data/, backups/, kb/.
+The model does not get whole files. It sees a short project map (overview) and itself asks for what it needs by lines:
+  READ: function_name | path | path:from-to | path:function      FIND: text or route
+The server finds the function by an index (ast for .py, a search for `function`/`const x =` in index.html), returns only its body
+with line numbers and an overall ceiling of characters. Access: project code and rules/*.md; .env, data/, backups/, kb/ are not served.
 """
 import ast
 import re
@@ -17,20 +17,20 @@ CODE_FILES = ("app.py", "config.py", "README.md")
 EXT = (".py", ".html", ".md")
 DENY = re.compile(r"(^|/)(\.env|data|backups|kb|examples|scripts|__pycache__|\.git)(/|$)|token|secret|\.zip$|\.json$", re.I)
 SECRET = re.compile(r"(sk-or-v1-[0-9a-fA-F]{16,}|github_pat_[A-Za-z0-9_]{20,}|\b\d{8,10}:[A-Za-z0-9_-]{30,}\b)")
-MAX_RESULT = 7000          # знаков в одном ответе на READ / FIND
-FILE_WHOLE = 90            # файл короче этого (в строках) отдаётся целиком
+MAX_RESULT = 7000          # characters in one answer to READ / FIND
+FILE_WHOLE = 90            # a file shorter than this (in lines) is returned whole
 
 _lock = threading.Lock()
 _cache = {"stamp": None, "defs": {}, "files": {}}
 
-# Что где лежит: то, что не видно из имён файлов. Остальное (файлы и их назначение) строится само.
+# What lives where: things not visible from the file names. The rest (files and their purpose) is built automatically.
 WHERE = """Where things live (ask via READ/FIND, do not guess line numbers):
-- templates/index.html: the whole UI in one file (CSS, markup, JS). JS is split by comment banners "// ---------- … ----------" (see sections). Settings panes: openSettings, card(), fSeg/fNumber/fModel/fToggle, loadXxxPane functions. Chat: answer view, windows (win-bar), asAsk = Ассистент. api(method, url, body) calls the server.
+- templates/index.html: the whole UI in one file (CSS, markup, JS). JS is split by comment banners "// ---------- … ----------" (see sections). Settings panes: openSettings, card(), fSeg/fNumber/fModel/fToggle, loadXxxPane functions. Chat: answer view, windows (win-bar), asAsk = Assistant. api(method, url, body) calls the server.
 - app.py: all Flask routes, grouped by banners "# ---------- … ----------". Chat answer: _answer_events (prompt build, model call, length fit, language). Routes: FIND "@app.post(\\"/api/...".
 - support/prompt_builder.py: builds the model request for client replies (rules, knowledge base search, history, split_volatile, build_messages, _length, answer_tokens).
 - services/llm_client.py: the only place that calls OpenRouter (ask, ask_stream, caching markers, retries). services/settings.py: settings that can be edited in UI (names, limits, defaults). config.py: defaults and constants.
 - services/updater.py: in-app updates from GitHub / zip (inspect, apply, rollback, restart, check_remote).
-- study/: Ассистент (assistant.py) and Тренировка (training.py).
+- study/: Assistant (assistant.py) and Training (training.py).
 - rules/*.md: texts the model follows (role, limits, chat/email rules, learned.md); kb/ (knowledge base) and data/ are private and not readable here."""
 
 
@@ -97,7 +97,7 @@ def _sections(lines):
 
 
 def _index():
-    """{имя: [(файл, от, до)]}; пересчитывается только при изменении файлов."""
+    """{name: [(file, from, to)]}; recalculated only when the files change."""
     files = _files()
     stamp = tuple((f, (BASE / f).stat().st_mtime_ns) for f in files)
     with _lock:
@@ -127,7 +127,7 @@ def _first_doc(rel, lines):
 
 
 def overview():
-    """Карта проекта для системного запроса: файлы с назначением и размером, разделы index.html, подсказки, где что искать."""
+    """Project map for the system request: files with purpose and size, index.html sections, hints on where to look for what."""
     idx = _index()
     rows = []
     for f, n in idx["files"].items():
@@ -144,7 +144,7 @@ def overview():
 
 def _clip(text):
     text = SECRET.sub("***", text)
-    return text if len(text) <= MAX_RESULT else text[:MAX_RESULT] + "\n…(обрезано; запросите диапазон строк поуже)"
+    return text if len(text) <= MAX_RESULT else text[:MAX_RESULT] + "\n…(truncated; request a narrower line range)"
 
 
 def _numbered(rel, a, b):
@@ -170,7 +170,7 @@ def _outline(rel):
 def read(spec):
     spec = spec.strip().strip("`'\"")
     if not spec:
-        return "READ: пустой запрос."
+        return "READ: empty request."
     idx = _index()
     path, _, tail = spec.partition(":")
     rel = path.replace("\\", "/")
@@ -179,11 +179,11 @@ def read(spec):
         if m:
             a, b = int(m.group(1)), int(m.group(2))
             return _clip(_numbered(rel, a, min(b, a + 250)))
-        if tail:                                           # путь:функция
+        if tail:                                           # path:function
             hits = [d for d in idx["defs"].get(tail.strip(), []) if d[0] == rel]
             if hits:
                 return _clip("\n\n".join(_numbered(f, a, b) for f, a, b in hits[:2]))
-            return f"В {rel} нет функции «{tail.strip()}». " + _outline(rel)
+            return f"No function \"{tail.strip()}\" in {rel}. " + _outline(rel)
         return _clip(_numbered(rel, 1, idx["files"][rel])) if idx["files"][rel] <= FILE_WHOLE else _clip(_outline(rel))
     name = spec.split("(")[0].strip()
     hits = idx["defs"].get(name) or idx["defs"].get(name.split(".")[-1])
@@ -191,30 +191,30 @@ def read(spec):
         uniq = list(dict.fromkeys(hits))
         out = _numbered(*uniq[0])
         if len(uniq) > 1:
-            out += "\n(есть и другие: " + ", ".join(f"{f}:{a}" for f, a, _ in uniq[1:5]) + ")"
+            out += "\n(there are others too: " + ", ".join(f"{f}:{a}" for f, a, _ in uniq[1:5]) + ")"
         return _clip(out)
-    return f"«{spec}»: не найдено. Попробуйте FIND: часть имени или текст."
+    return f"\"{spec}\": not found. Try FIND: part of a name or text."
 
 
 def find(text, limit=25):
     needle = text.strip().strip("`'\"").lower()
     if len(needle) < 2:
-        return "FIND: слишком короткий запрос."
+        return "FIND: the request is too short."
     out = []
     for f in _index()["files"]:
         for i, line in enumerate(_read_lines(f), 1):
             if needle in line.lower():
                 out.append(f"{f}:{i}: {line.strip()[:130]}")
                 if len(out) >= limit:
-                    return _clip("\n".join(out) + f"\n…(первые {limit}; уточните запрос)")
-    return _clip("\n".join(out)) if out else f"«{text}»: ничего не найдено."
+                    return _clip("\n".join(out) + f"\n…(first {limit}; narrow the request)")
+    return _clip("\n".join(out)) if out else f"\"{text}\": nothing found."
 
 
 COMMAND = re.compile(r"^\s*(READ|FIND)\s*:\s*(.+?)\s*$", re.I)
 
 
 def parse_commands(answer):
-    """Если ответ целиком состоит из строк READ:/FIND: (до трёх), возвращает их список; иначе None (это обычный ответ)."""
+    """If the answer consists entirely of READ:/FIND: lines (up to three), returns their list; otherwise None (a normal answer)."""
     lines = [l for l in answer.strip().splitlines() if l.strip()]
     cmds = [COMMAND.match(l) for l in lines]
     if not lines or len(lines) > 3 or not all(cmds):

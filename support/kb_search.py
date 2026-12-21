@@ -1,14 +1,14 @@
-"""Поиск по смыслу (эмбеддинги): выбирает из базы знаний и шаблонов только то,
-что подходит к вопросу клиента, чтобы не отправлять модели всю базу целиком.
+"""Search by meaning (embeddings): picks from the knowledge base and templates only what
+fits the client question, so the whole base is not sent to the model.
 
-Как это работает:
-1. База знаний режется на статьи (split_kb), шаблоны уже идут по одному.
-2. Для каждого куска один раз считается вектор (эмбеддинг) и кладётся в kb_index.json.
-   Если текст изменили, вектор пересчитывается только для изменённых кусков.
-3. Для вопроса клиента считается такой же вектор, и выбираются самые близкие куски.
+How it works:
+1. The knowledge base is cut into articles (split_kb); templates already come one by one.
+2. For each piece a vector (embedding) is computed once and stored in kb_index.json.
+   If the text changed, the vector is recomputed only for the changed pieces.
+3. The same kind of vector is computed for the client question, and the closest pieces are chosen.
 
-Если поиск по какой-то причине не сработал, вызывающий код отправляет базу целиком,
-как раньше. Качество от сбоя не страдает, просто запрос выходит дороже.
+If the search fails for some reason, the calling code sends the whole base,
+as before. Quality does not suffer from the failure, the request just costs more.
 """
 import hashlib
 import json
@@ -21,41 +21,43 @@ from collections import OrderedDict
 import openai
 
 try:
-    import numpy as np          # косинусная близость на тысячах векторов по 1024 числа считается в C, а не в цикле Python
-except ImportError:             # без numpy поиск работает, но медленнее
+    import numpy as np          # cosine similarity over thousands of 1024-number vectors is computed in C, not in a Python loop
+except ImportError:             # without numpy the search works, but slower
     np = None
 
 import config
 
 INDEX_FILE = config.DATA_DIR / "kb_index.json"
-_lock = threading.Lock()        # защищает только словарь векторов и файл индекса; запросы в сеть идут БЕЗ этой блокировки
+_lock = threading.Lock()        # protects only the vector dict and the index file; network requests run WITHOUT this lock
 _qlock = threading.Lock()
-_qcache = OrderedDict()         # вектор вопроса по его тексту: один и тот же вопрос в кэше ответов и в поиске считается один раз
+_qcache = OrderedDict()         # question vector by its text: the same question in the answer cache and in the search is computed once
 QCACHE_MAX = 64
-_np_vectors = {}                # ключ текста -> вектор как массив numpy (собирается один раз)
-_matrices = OrderedDict()       # набор ключей -> готовая матрица: одинаковый набор статей и шаблонов не пересобирается
+_np_vectors = {}                # text key -> vector as a numpy array (built once)
+_matrices = OrderedDict()       # set of keys -> ready matrix: an identical set of articles and templates is not rebuilt
 MATRICES_MAX = 8
 _client = None
-_index = None            # {"model": ..., "dims": ..., "vectors": {хэш текста: вектор}}
+_index = None            # {"model": ..., "dims": ..., "vectors": {text hash: vector}}
 
-ALWAYS_MARK = "(всегда)"
-HEADING = re.compile(r"^ЗАГОЛОВОК(?: \(всегда\))?:")
+# Article-heading format of the knowledge base: "TITLE: ..." and "TITLE (always): ...".
+# The older Russian spelling ("ЗАГОЛОВОК" / "(всегда)") is still recognised so existing knowledge-base files keep working.
+ALWAYS_MARKS = ("(always)", "(всегда)")
+HEADING = re.compile(r"^(?:TITLE|ЗАГОЛОВОК)(?: \((?:always|всегда)\))?:")
 
 
 class SearchError(Exception):
     pass
 
 
-# ---------- Нарезка базы знаний ----------
+# ---------- Cutting the knowledge base ----------
 
 def split_kb(text):
-    """Режет базу знаний на статьи. Возвращает список словарей:
-    {"section": раздел, "text": текст статьи, "always": всегда ли отправлять}.
+    """Cuts the knowledge base into articles. Returns a list of dicts:
+    {"section": section, "text": article text, "always": whether to always send it}.
 
-    Понимает два вида разметки:
-    - статьи начинаются со строки «ЗАГОЛОВОК: ...» (kb/nestly.md).
-      «ЗАГОЛОВОК (всегда): ...» означает, что статья отправляется при любом вопросе;
-    - разделы начинаются с «## Название», статьи внутри них с «### Название» (kb/apps.md).
+    Understands two kinds of markup:
+    - articles start with a line "TITLE: ..." (older files: "ЗАГОЛОВОК: ...").
+      "TITLE (always): ..." means the article is sent for any question;
+    - sections start with "## Name", articles inside them with "### Name" (kb/apps.md).
     """
     lines = text.split("\n")
     by_heading = any(HEADING.match(line) for line in lines)
@@ -65,7 +67,7 @@ def split_kb(text):
         body = "\n".join(current).strip()
         if body:
             first = body.split("\n", 1)[0]
-            always = not chunks and not _is_start(first, by_heading) or ALWAYS_MARK in first
+            always = not chunks and not _is_start(first, by_heading) or any(m in first for m in ALWAYS_MARKS)
             chunks.extend(_split_long(section, body, always))
         current.clear()
 
@@ -86,21 +88,21 @@ def _is_start(line, by_heading):
 
 
 def _split_long(section, body, always):
-    """Слишком длинную статью делит на части по строкам, повторяя заголовок."""
+    """Splits a too-long article into parts by lines, repeating the heading."""
     if len(body) <= config.KB_CHUNK_MAX or always:
         return [{"section": section, "text": body, "always": always}]
     title, parts, part, size = body.split("\n", 1)[0], [], [], 0
     for line in body.split("\n"):
         if size + len(line) > config.KB_CHUNK_MAX and part:
             parts.append(part)
-            part, size = [title + " (продолжение)"], len(title)
+            part, size = [title + " (continued)"], len(title)
         part.append(line)
         size += len(line) + 1
     parts.append(part)
     return [{"section": section, "text": "\n".join(p), "always": False} for p in parts]
 
 
-# ---------- Векторы ----------
+# ---------- Vectors ----------
 
 def _load_index():
     global _index
@@ -110,11 +112,11 @@ def _load_index():
             try:
                 with open(INDEX_FILE, encoding="utf-8") as f:
                     saved = json.load(f)
-                # сменили модель или размер вектора: старые векторы не годятся
+                # the model or the vector size changed: the old vectors are no good
                 if saved.get("model") == config.EMBED_MODEL and saved.get("dims") == config.EMBED_DIMS:
                     _index = saved
             except ValueError:
-                pass   # испорченный файл просто пересчитается
+                pass   # a corrupted file is simply recomputed
     return _index
 
 
@@ -126,22 +128,22 @@ def _save_index():
 
 
 def _embed(texts, stats):
-    """Запрашивает векторы у OpenRouter. Вектор укорачивается и нормируется."""
+    """Requests vectors from OpenRouter. The vector is truncated and normalised."""
     if not config.API_KEY:
-        raise SearchError("нет ключа API")
+        raise SearchError("no API key")
     client = _get_client()
     vectors = []
     for start in range(0, len(texts), 16):
         batch = [t[: config.EMBED_TEXT_MAX] for t in texts[start:start + 16]]
         try:
             if len(batch) == 1:
-                result = _embed_hedged(client, batch)      # вектор вопроса: ответ ждёт его, поэтому с подстраховкой от «зависших» запросов
+                result = _embed_hedged(client, batch)      # question vector: the answer waits for it, hence the safeguard against "hung" requests
             else:
                 result = client.embeddings.create(model=config.EMBED_MODEL, input=batch, encoding_format="float")
         except openai.OpenAIError as e:
             raise SearchError(str(e))
         if not getattr(result, "data", None) or len(result.data) != len(batch):
-            raise SearchError("OpenRouter не вернул векторы")
+            raise SearchError("OpenRouter returned no vectors")
         for item in sorted(result.data, key=lambda d: d.index):
             vector = list(item.embedding)[: config.EMBED_DIMS]
             norm = math.sqrt(sum(x * x for x in vector)) or 1.0
@@ -153,9 +155,9 @@ def _embed(texts, stats):
 
 
 def _embed_hedged(client, batch):
-    """Запрос вектора вопроса с подстраховкой. У OpenRouter эмбеддинги обычно отвечают за 0,7-1 с, но иногда запрос висит
-    12-22 секунды (измерено). Поэтому: нет ответа за 1,2 с — параллельно уходит второй такой же запрос, нет за 3,5 с — третий;
-    берётся первый успешный. Дольше 7 секунд не ждём: тогда поиск переходит на подбор по словам (prompt_builder.rank_knowledge)."""
+    """Requests the question vector with a safeguard. OpenRouter embeddings usually answer in 0.7-1 s, but sometimes a request hangs
+    for 12-22 seconds (measured). So: no answer within 1.2 s - a second identical request is sent in parallel, none within 3.5 s - a third;
+    the first successful one is used. We do not wait longer than 7 seconds: then the search falls back to word matching (prompt_builder.rank_knowledge)."""
     import time as _t
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
     quick = client.with_options(timeout=7, max_retries=0)
@@ -169,25 +171,25 @@ def _embed_hedged(client, batch):
             while pending:
                 done, _ = wait(pending, timeout=max(0.0, checkpoint - (_t.monotonic() - start)), return_when=FIRST_COMPLETED)
                 if not done:
-                    break                                   # дошли до отметки времени без ответа
+                    break                                   # reached the time mark without an answer
                 for f in done:
                     pending.remove(f)
                     if f.exception() is None:
                         return f.result()
                     error = f.exception()
                     if not isinstance(error, retryable):
-                        raise error                         # ключ, баланс и т.п.: повтор не поможет
+                        raise error                         # key, balance, etc.: a retry will not help
             if checkpoint < 7.0:
-                pending.append(pool.submit(call))           # подстраховка: ещё один такой же запрос
+                pending.append(pool.submit(call))           # safeguard: one more identical request
         if error is not None:
             raise error
-        raise SearchError("эмбеддинги не ответили за 7 секунд")
+        raise SearchError("embeddings did not answer within 7 seconds")
     finally:
-        pool.shutdown(wait=False)                           # зависшие запросы досчитаются в фоне, ответ их не ждёт
+        pool.shutdown(wait=False)                           # hung requests finish in the background, the answer does not wait for them
 
 
 def _get_client():
-    """Один клиент на все запросы: соединение с OpenRouter переиспользуется (без нового TLS-рукопожатия)."""
+    """One client for all requests: the OpenRouter connection is reused (no new TLS handshake)."""
     global _client
     sig = (config.API_KEY, config.BASE_URL)
     with _qlock:
@@ -202,7 +204,7 @@ def _key(text):
 
 
 def _query_vector(question, stats):
-    """Вектор вопроса. Повторный вопрос (кэш ответов, затем поиск по базе) берётся из памяти без запроса в сеть."""
+    """Question vector. A repeated question (answer cache, then knowledge-base search) is taken from memory without a network request."""
     text = config.EMBED_QUERY_PREFIX + question
     with _qlock:
         if text in _qcache:
@@ -217,8 +219,8 @@ def _query_vector(question, stats):
 
 
 def prefetch(questions):
-    """Считает векторы вопросов заранее, пока оператор ещё не нажал «Ответить» (вставил текст и смотрит на него).
-    Потом поиск берёт их из памяти, и ответ начинается на 1-3 секунды раньше."""
+    """Computes question vectors in advance, while the operator has not yet pressed "Reply" (pasted the text and is looking at it).
+    Later the search takes them from memory and the answer starts 1-3 seconds earlier."""
     for q in questions:
         if q and q.strip():
             try:
@@ -228,7 +230,7 @@ def prefetch(questions):
 
 
 def _scores(query, keys, vectors):
-    """Близость вопроса к каждому тексту (векторы нормированы, поэтому это скалярное произведение)."""
+    """Closeness of the question to each text (vectors are normalised, so this is the dot product)."""
     if np is None:
         return [sum(a * b for a, b in zip(query, v)) for v in vectors]
     token = hash(tuple(keys))
@@ -248,15 +250,15 @@ def _scores(query, keys, vectors):
             _matrices[token] = matrix
             while len(_matrices) > MATRICES_MAX:
                 _matrices.popitem(last=False)
-    with np.errstate(all="ignore"):               # на macOS Accelerate даёт ложные предупреждения при верном результате
+    with np.errstate(all="ignore"):               # on macOS, Accelerate gives false warnings while the result is correct
         return (matrix @ np.asarray(query, dtype=np.float32)).tolist()
 
 
 def rank(question, texts):
-    """Оценивает, насколько каждый текст подходит к вопросу.
+    """Estimates how well each text fits the question.
 
-    Возвращает (список оценок в том же порядке, расход: токены и стоимость).
-    При сбое бросает SearchError.
+    Returns (list of scores in the same order, usage: tokens and cost).
+    Raises SearchError on failure.
     """
     stats = {"prompt_tokens": 0, "cost": 0.0}
     keys = [_key(t) for t in texts]
@@ -264,14 +266,14 @@ def rank(question, texts):
         known = _load_index()["vectors"]
         missing = {k: t for k, t in zip(keys, texts) if k not in known}
     if missing:
-        # Новые или изменённые тексты: векторы считаются в сети, а блокировка не держится, чтобы параллельные
-        # запросы не ждали друг друга. Если два запроса посчитают одно и то же, лишнее просто перезапишется.
+        # New or changed texts: vectors are computed over the network without holding the lock, so parallel
+        # requests do not wait for each other. If two requests compute the same thing, the extra is simply overwritten.
         new = _embed(list(missing.values()), stats)
         with _lock:
             index = _load_index()
             index["vectors"].update(zip(missing.keys(), new))
             _save_index()
-    query = _query_vector(question, stats)           # тоже вне блокировки
+    query = _query_vector(question, stats)           # also outside the lock
     with _lock:
         known = _load_index()["vectors"]
         vectors = [known[k] for k in keys]
@@ -279,7 +281,7 @@ def rank(question, texts):
 
 
 def vectors_for(texts):
-    """Векторы текстов из индекса; недостающие досчитываются в сети (вне блокировки). Возвращает (векторы, расход)."""
+    """Text vectors from the index; missing ones are computed over the network (outside the lock). Returns (vectors, usage)."""
     stats = {"prompt_tokens": 0, "cost": 0.0}
     keys = [_key(t) for t in texts]
     with _lock:
@@ -297,7 +299,7 @@ def vectors_for(texts):
 
 
 def cross_scores(texts_a, texts_b):
-    """Матрица близости по смыслу: строка i, столбец j = близость texts_a[i] к texts_b[j]. Возвращает (матрица, расход)."""
+    """Similarity matrix by meaning: row i, column j = closeness of texts_a[i] to texts_b[j]. Returns (matrix, usage)."""
     va, s1 = vectors_for(texts_a)
     vb, s2 = vectors_for(texts_b)
     stats = {"prompt_tokens": s1["prompt_tokens"] + s2["prompt_tokens"], "cost": s1["cost"] + s2["cost"]}
@@ -308,13 +310,13 @@ def cross_scores(texts_a, texts_b):
 
 
 def similarity(a, b):
-    """Близость двух текстов по смыслу (0..1) и расход на запрос. При сбое бросает SearchError."""
+    """Closeness of two texts by meaning (0..1) and the request usage. Raises SearchError on failure."""
     stats = {"prompt_tokens": 0, "cost": 0.0}
     va, vb = _embed([a[: config.EMBED_TEXT_MAX], b[: config.EMBED_TEXT_MAX]], stats)
     return sum(x * y for x, y in zip(va, vb)), stats
 
 
 def top(scores, count):
-    """Номера count лучших оценок."""
+    """Indexes of the `count` best scores."""
     order = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
     return order[:count]

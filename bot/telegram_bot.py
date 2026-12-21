@@ -1,15 +1,15 @@
-"""Telegram-бот: тот же помощник оператора, только в Telegram.
+"""Telegram bot: the same operator assistant, only inside Telegram.
 
-Части:
-  core.py      общие настройки, состояние запуска, журнал;
-  tg_api.py    связь с Telegram (таймауты, маршруты, повторы);
-  state.py     что бот помнит о каждом чате;
-  logic.py     экраны и действия (вызывают те же /api/..., что и сайт);
-  handlers.py  входящие сообщения, команды и кнопки; доступ только разрешённым Telegram ID;
-  runner.py    long polling, автоперезапуск, один экземпляр.
+Parts:
+  core.py      shared settings, startup state, log;
+  tg_api.py    communication with Telegram (timeouts, routes, retries);
+  state.py     what the bot remembers about each chat;
+  logic.py     screens and actions (they call the same /api/... as the site);
+  handlers.py  incoming messages, commands and buttons; access only for allowed Telegram IDs;
+  runner.py    long polling, automatic restart, one instance.
 
-Запускается вместе с сайтом, если задан токен (TELEGRAM_BOT_TOKEN в .env или поле в «Настройках»).
-Разрешённые ID: TELEGRAM_ALLOWED_IDS в .env (через запятую) или config.py. Остальных бот молча игнорирует.
+Starts together with the site if a token is set (TELEGRAM_BOT_TOKEN in .env or a field in "Settings").
+Allowed IDs: TELEGRAM_ALLOWED_IDS in .env (comma-separated) or config.py. The bot silently ignores everyone else.
 """
 from .core import status, TgError                  # noqa: F401
 from .runner import start                          # noqa: F401

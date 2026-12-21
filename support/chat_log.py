@@ -1,7 +1,7 @@
-"""История переписки по режимам («чат» и «email»), по несколько окон в каждом.
+"""Conversation history by mode ("chat" and "email"), with several windows in each.
 
-Хранится в файле chat_log.json. Для запросов к модели можно прочитать
-контекст окна или цепочку ответов на конкретное сообщение.
+Stored in the file chat_log.json. For model requests it can supply
+the window context or the reply chain of a specific message.
 """
 import json
 import os
@@ -10,13 +10,15 @@ import uuid
 from datetime import datetime, timedelta
 
 import config
+from services.i18n import tr
 
 FILE = config.DATA_DIR / "chat_log.json"
 MODES = ("chat", "email")
-MAX_CHATS = 60       # окон на режим; при превышении самое старое удаляется
-MAX_ENTRIES = 500    # записей в одном окне; самые старые удаляются
+MAX_CHATS = 60       # windows per mode; when exceeded the oldest is deleted
+MAX_ENTRIES = 500    # entries per window; the oldest are deleted
 TITLE_LEN = 40
-NEW_TITLE = "Новое окно"
+NEW_TITLE = "New chat"      # stored title of an untouched window (shown translated by _shown_title)
+LEGACY_NEW_TITLES = ("Новое окно",)   # value stored by older versions; still recognised as "new"
 
 _lock = threading.RLock()
 
@@ -56,7 +58,7 @@ def _make_chat():
 
 
 def _pick(part, chat_id=None):
-    """Нужное окно: по номеру, иначе текущее, иначе последнее, иначе новое."""
+    """The requested window: by id, else the current one, else the last, else a new one."""
     chats = part["chats"]
     for key in (chat_id, part.get("current")):
         if key:
@@ -71,12 +73,12 @@ def _pick(part, chat_id=None):
 
 
 def _exact(part, chat_id):
-    """Окно строго по номеру: для правок. Если окна нет (его удалили в соседней половине), ошибка, а не чужое окно."""
+    """The window strictly by id, for edits. If it does not exist (deleted in the other half of the UI), raise an error instead of returning another window."""
     if chat_id:
         for chat in part["chats"]:
             if chat["id"] == chat_id:
                 return chat
-        raise ValueError("Это окно уже удалено. Выберите другое.")
+        raise ValueError(tr("This window has already been deleted. Choose another one."))
     return _pick(part, chat_id)
 
 
@@ -85,16 +87,25 @@ def _title(text):
     return line if len(line) <= TITLE_LEN else line[:TITLE_LEN].rstrip() + "…"
 
 
+def _is_new_title(title):
+    return title == NEW_TITLE or title in LEGACY_NEW_TITLES
+
+
+def _shown_title(title):
+    """Title for the interface: an untouched window gets a translated name."""
+    return tr(NEW_TITLE) if _is_new_title(title) else title
+
+
 def _view(part, chat):
-    """Что нужно интерфейсу: список окон (новые первыми) и записи выбранного."""
-    chats = [{"id": c["id"], "title": c["title"], "count": len(c["entries"]), "updated": c["updated"],
+    """What the interface needs: the list of windows (newest first) and the entries of the selected one."""
+    chats = [{"id": c["id"], "title": _shown_title(c["title"]), "count": len(c["entries"]), "updated": c["updated"],
               "context": bool(c.get("context")), "context_n": context_size(c), "project": c.get("project") or ""}
              for c in reversed(part["chats"])]
     return {"chats": chats, "current": chat["id"], "entries": chat["entries"]}
 
 
 def view(mode, chat_id=None):
-    """Открыть окно (по умолчанию текущее). Выбранное становится текущим."""
+    """Open a window (the current one by default). The selected one becomes current."""
     with _lock:
         data = _load()
         part = data[mode]
@@ -108,8 +119,8 @@ def view(mode, chat_id=None):
 
 
 def new_chat(mode, project="", after=None):
-    """Новое окно. Вкладка встаёт сразу справа от окна after (обычно это открытое окно), а не в начало ряда.
-    project: проект, с которым окно создано (тот, что был выбран в момент нажатия «+»)."""
+    """A new window. The tab goes right next to the window `after` (usually the open one), not at the start of the row.
+    project: the project the window is created with (the one selected when "+" was pressed)."""
     with _lock:
         data = _load()
         part = data[mode]
@@ -118,14 +129,14 @@ def new_chat(mode, project="", after=None):
             chat["project"] = project
         chats = part["chats"]
         anchor = after or part.get("current")
-        # вкладки рисуются в обратном порядке списка, поэтому «справа от окна» = прямо перед ним в списке
+        # tabs are drawn in reverse list order, so "to the right of the window" = right before it in the list
         at = next((i for i, c in enumerate(chats) if c["id"] == anchor), None)
         if at is None:
-            chats.insert(0, chat)                  # открытого окна нет: новая вкладка в конец ряда
+            chats.insert(0, chat)                  # no open window: the new tab goes to the end of the row
         else:
             chats.insert(at, chat)
         part["current"] = chat["id"]
-        while len(chats) > MAX_CHATS:              # лишнее окно: то, которым дольше всех не пользовались
+        while len(chats) > MAX_CHATS:              # surplus window: the one unused for the longest time
             oldest = min((c for c in chats if c is not chat), key=lambda c: c.get("updated") or "")
             chats.remove(oldest)
         _save(data)
@@ -146,7 +157,7 @@ def delete_chat(mode, chat_id):
 
 
 def rename_chat(mode, chat_id, title):
-    """Оператор переименовал окно. Пустое название возвращает «Новое окно»."""
+    """The operator renamed the window. An empty name restores "New chat"."""
     with _lock:
         data = _load()
         part = data[mode]
@@ -157,7 +168,7 @@ def rename_chat(mode, chat_id, title):
 
 
 def set_project(mode, chat_id, project):
-    """Окно запоминает выбранный в нём проект. Открытое окно при этом не меняется."""
+    """The window remembers the project selected in it. The open window does not change."""
     with _lock:
         data = _load()
         for chat in data[mode]["chats"]:
@@ -168,11 +179,11 @@ def set_project(mode, chat_id, project):
         return False
 
 
-MAX_CONTEXT = 20     # больше прошлых ответов в запрос не кладётся: так модель не хватает лишнего
+MAX_CONTEXT = 20     # no more past answers go into the request: this keeps the model from picking up extras
 
 
 def context_size(chat):
-    """Сколько прошлых ответов окна видит модель (если контекст включён). Своё число окна или общее из config."""
+    """How many past answers of the window the model sees (if context is on). The window's own number or the general one from config."""
     try:
         n = int(chat.get("context_n") or config.CONTEXT_ANSWERS)
     except (TypeError, ValueError):
@@ -181,7 +192,7 @@ def context_size(chat):
 
 
 def set_context(mode, chat_id, on, count=None):
-    """Контекст диалога для окна: выключить или включить на count последних ответов (по умолчанию выключен)."""
+    """Conversation context for the window: turn it off or on for the last `count` answers (off by default)."""
     with _lock:
         data = _load()
         part = data[mode]
@@ -194,8 +205,8 @@ def set_context(mode, chat_id, on, count=None):
 
 
 def context(mode, chat_id, count=None, skip=()):
-    """Последние пары (вопрос, ответ) окна, если в нём включён контекст. Иначе пусто.
-    count: сколько пар; None = столько, сколько выбрано для этого окна."""
+    """The last (question, answer) pairs of the window if context is on there. Otherwise empty.
+    count: how many pairs; None = as many as selected for this window."""
     with _lock:
         part = _load()[mode]
         for chat in part["chats"]:
@@ -210,7 +221,7 @@ def context(mode, chat_id, count=None, skip=()):
 
 
 def reply_branch(mode, chat_id, entry_id, skip=()):
-    """Выбранная запись, её предки и их порядок фиксируются одним чтением окна."""
+    """The selected entry, its ancestors and their order are captured in a single read of the window."""
     with _lock:
         chat = next((c for c in _load()[mode]["chats"] if c["id"] == chat_id), None)
     if not chat or entry_id in skip:
@@ -230,21 +241,21 @@ def reply_branch(mode, chat_id, entry_id, skip=()):
             branch.append(entry)
         entry_id = entry.get("reply_id")
         end = position
-    # Сохраняем начало обращения и шесть ближайших записей, включая цитату.
+    # Keep the start of the conversation and the six nearest entries, including the quote.
     return list(reversed(branch if len(branch) <= 7 else branch[:6] + branch[-1:]))
 
 
-SUMMARY_LEN = 900    # столько знаков резюме ветки хранится в записи
+SUMMARY_LEN = 900    # how many characters of the branch summary are stored in the entry
 
 
 def _summary_cutoff():
-    """Записи раньше этого времени теряют резюме ветки. Формат времени записей сравнивается как строка."""
+    """Entries older than this time lose the branch summary. The entry time format is compared as a string."""
     days = max(1, int(getattr(config, "BRANCH_SUMMARY_DAYS", 7) or 7))
     return (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M")
 
 
 def branch_summary(entry):
-    """Сохранённое резюме ветки до этой записи (включая её родителя), если оно ещё не устарело. Иначе пусто."""
+    """The saved branch summary up to this entry (including its parent) if it is not stale yet. Otherwise empty."""
     summary = (entry or {}).get("summary") or ""
     if not summary or (entry.get("time") or "") < _summary_cutoff():
         return ""
@@ -252,7 +263,7 @@ def branch_summary(entry):
 
 
 def _prune_summaries(part):
-    """Устаревшие резюме удаляются, чтобы история окон не росла от них."""
+    """Stale summaries are deleted so the window history does not grow because of them."""
     cutoff = _summary_cutoff()
     for chat in part["chats"]:
         for entry in chat["entries"]:
@@ -261,7 +272,7 @@ def _prune_summaries(part):
 
 
 def recent_ids(mode, chat_id, n=3, skip=()):
-    """Номера последних n записей окна с ответом (для сверки, какие шаблоны им уже давались)."""
+    """Ids of the last n entries of the window that have an answer (to check which templates they already received)."""
     with _lock:
         for chat in _load()[mode]["chats"]:
             if chat["id"] == chat_id:
@@ -270,7 +281,7 @@ def recent_ids(mode, chat_id, n=3, skip=()):
 
 
 def clear_chat(mode, chat_id):
-    """Стереть записи окна. Само окно остаётся пустым."""
+    """Erase the entries of the window. The window itself stays, empty."""
     with _lock:
         data = _load()
         part = data[mode]
@@ -284,8 +295,8 @@ def clear_chat(mode, chat_id):
 
 
 def add(mode, chat_id, project, question, answer, source, images=0, topic="", tone="", reply="", reply_id="", summary=""):
-    """Записать вопрос и ответ. topic: тема обращения (короткая фраза). Возвращает (номер окна, номер записи).
-    summary: резюме ветки «Ответить» до этой записи; следующий ответ на неё продолжит его, а не соберёт заново."""
+    """Record a question and an answer. topic: the subject of the request (a short phrase). Returns (window id, entry id).
+    summary: the summary of the "Reply" branch up to this entry; the next reply to it continues it instead of rebuilding it."""
     with _lock:
         data = _load()
         part = data[mode]
@@ -295,27 +306,27 @@ def add(mode, chat_id, project, question, answer, source, images=0, topic="", to
         if topic:
             entry["topic"] = topic
         if reply:
-            entry["reply"] = reply[:240]           # на какое сообщение отвечено («Ответить на это»): показывается цитатой над вопросом
+            entry["reply"] = reply[:240]           # which message was replied to ("Reply to this"): shown as a quote above the question
         if reply_id:
             entry["reply_id"] = reply_id
             if summary:
                 entry["summary"] = summary.strip()[:SUMMARY_LEN]
         if tone and tone != "calm":
-            entry["tone"] = tone                   # тон клиента: спокойный не записывается, это обычный случай
+            entry["tone"] = tone                   # client tone: calm is not recorded, it is the normal case
         chat["entries"].append(entry)
         del chat["entries"][:-MAX_ENTRIES]
-        if chat["title"] == NEW_TITLE and (topic or question):
-            chat["title"] = _title(topic[:1].upper() + topic[1:]) if topic else _title(question)   # вкладка называется темой обращения
+        if _is_new_title(chat["title"]) and (topic or question):
+            chat["title"] = _title(topic[:1].upper() + topic[1:]) if topic else _title(question)   # the tab is named after the subject of the request
         chat["updated"] = _now()
         try:
             from support import stats_log
-            stats_log.record(mode, chat["id"], entry)      # статистика не зависит от того, удалят ли потом окно
+            stats_log.record(mode, chat["id"], entry)      # statistics do not depend on whether the window is deleted later
         except Exception:
             pass
         if project:
-            chat["project"] = project          # окно помнит свой проект
-        # «текущее» окно здесь не меняется: ответ может прийти в окно, которое оператор уже не смотрит
-        # (несколько запросов идут одновременно), и открытое окно не должно из-за этого переключаться
+            chat["project"] = project          # the window remembers its project
+        # the "current" window is not changed here: the answer may arrive in a window the operator is no longer looking at
+        # (several requests run at once), and the open window must not switch because of that
         if not part.get("current"):
             part["current"] = chat["id"]
         _prune_summaries(part)
@@ -324,7 +335,7 @@ def add(mode, chat_id, project, question, answer, source, images=0, topic="", to
 
 
 def iter_entries():
-    """Все записи всех окон: (режим, окно, запись). Для отчётов."""
+    """All entries of all windows: (mode, window, entry). For reports."""
     with _lock:
         data = _load()
     for mode in MODES:
@@ -334,7 +345,7 @@ def iter_entries():
 
 
 def set_topics(mapping):
-    """Проставляет темы старым записям: {номер записи: тема}. Возвращает, сколько записей обновлено."""
+    """Sets topics on old entries: {entry id: topic}. Returns how many entries were updated."""
     done = 0
     with _lock:
         data = _load()
@@ -350,8 +361,8 @@ def set_topics(mapping):
 
 
 def delete_entry(mode, chat_id, entry_id):
-    """Удалить одно сообщение (вопрос и ответ) из окна. Из контекста диалога оно пропадает вместе с записью.
-    Постоянный журнал статистики (stats_log) остаётся: счётчики вопросов от удаления не уменьшаются."""
+    """Delete one message (question and answer) from the window. It disappears from the conversation context along with the entry.
+    The permanent statistics log (stats_log) stays: question counters do not decrease on deletion."""
     with _lock:
         data = _load()
         part = data[mode]
@@ -359,7 +370,7 @@ def delete_entry(mode, chat_id, entry_id):
         before = len(chat["entries"])
         chat["entries"] = [e for e in chat["entries"] if e["id"] != entry_id]
         if len(chat["entries"]) == before:
-            raise ValueError("Это сообщение уже удалено.")
+            raise ValueError(tr("This message has already been deleted."))
         if not chat["entries"]:
             chat["title"] = NEW_TITLE
         chat["updated"] = _now()
@@ -368,7 +379,7 @@ def delete_entry(mode, chat_id, entry_id):
 
 
 def update_answer(mode, chat_id, entry_id, answer):
-    """Оператор поправил ответ перед отправкой: в истории остаётся то, что он реально отправил."""
+    """The operator edited the answer before sending: the history keeps what was actually sent."""
     with _lock:
         data = _load()
         for chat in data[mode]["chats"]:
@@ -377,7 +388,7 @@ def update_answer(mode, chat_id, entry_id, answer):
             for entry in chat["entries"]:
                 if entry["id"] == entry_id:
                     if "original" not in entry and entry.get("answer") and entry["answer"] != answer:
-                        entry["original"] = entry["answer"]          # что написала модель до ваших правок
+                        entry["original"] = entry["answer"]          # what the model wrote before your edits
                     entry["answer"] = answer
                     _save(data)
                     return True

@@ -1,20 +1,21 @@
-"""Локальная проверка ответа перед отправкой клиенту. Токены не тратит: всё считается здесь, по вашим же правилам.
+"""Local check of an answer before it is sent to the client. Spends no tokens: everything is computed here, using your own rules.
 
-Что проверяется:
-- осталась разметка Markdown (**, #, `): клиент увидит символы;
-- в чате ответ начинается с приветствия, есть длинное тире или эмодзи (так написано в rules/chat.md);
-- ссылка или почта, которых нет ни в базе знаний, ни в шаблонах, ни в правилах (частый признак выдумки);
-- похоже на обещание или гарантию, которых дать нельзя;
-- язык ответа не тот, что у клиента, или в ответ попал русский текст (пометка оператора);
-- остались заготовки вида [...];
-- длина вне выбранного диапазона;
-- модель ответила «НЕ_ЗНАЮ».
+What is checked:
+- Markdown markup is left (**, #, `): the client would see the symbols;
+- in chat the answer starts with a greeting, or has a long dash or emoji (as written in rules/chat.md);
+- a link or email that is in no knowledge base, template or rule (a common sign of invention);
+- looks like a promise or guarantee that cannot be given;
+- the answer language differs from the client's, or Russian text got into the answer (an operator note);
+- placeholders like [...] are left;
+- the length is outside the selected range;
+- the model answered with the UNKNOWN_MARK (config.UNKNOWN_MARK, the "I do not know" marker).
 """
 import os
 import re
 import threading
 
 import config
+from services.i18n import tr
 from support import prompt_builder
 
 EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿️]")
@@ -25,12 +26,12 @@ GREETING = re.compile(
     r"^\W*(hello|hi|hey|dear|good\s+(morning|afternoon|evening|day)|greetings|здравствуйте|привет|добрый\s+(день|вечер)|доброе\s+утро|"
     r"hola|buen[oa]s|olá|ola|bom\s+dia|boa\s+(tarde|noite)|bonjour|bonsoir|salut|hallo|guten\s+(tag|morgen|abend)|ciao|buongiorno|"
     r"merhaba|selam|assalam\w*|halo|selamat|namaste|salam|bun[ăa]\s+ziua|bun[ăa]|dzie[nń]\s+dobry|xin\s+chào|สวัสดี|مرحبا|مرحباً|أهلا|أهلاً|اهلا|اهلاً|السلام)\b", re.I)
-PROMISE = re.compile(   # обещания, которых поддержка дать не может: «гарантируем», «точно починим к завтра»
+PROMISE = re.compile(   # promises that support cannot give: "we guarantee", "we will definitely fix it by tomorrow" (the Russian words are intentional: Russian-language clients)
     r"\bwe\s+guarantee\b|\b100\s*%\s*(?:guaranteed|fixed|working)|will\s+(?:definitely|certainly|surely)\s+(?:be\s+)?(?:fixed|refunded|compensated)|"
     r"гарантиру\w+|точно\s+(?:починим|исправим|вернём|вернем)|garantizamos|garantimos", re.I)
 PLACEHOLDER = re.compile(r"\[\s*(?:\.{2,}|…+|x{2,}|todo|tbd)\s*\]", re.I)
 
-# Допустимая длина чата (знаков) для готовых вариантов; для «своего диапазона» берётся из настроек
+# Allowed chat length (characters) for the preset options; a custom range is taken from the settings
 CHAT_RANGES = {"rules": (200, 800), "short": (100, 350), "medium": (300, 800), "long": (700, 1500), "full": (1200, 2500)}
 
 _lock = threading.Lock()
@@ -49,7 +50,7 @@ def _sources():
 
 
 def known_contacts():
-    """Все ссылки и почты, которые встречаются в ваших текстах: ответ может ссылаться только на них."""
+    """All links and emails found in your texts: the answer may refer only to them."""
     files = _sources()
     stamp = tuple(sorted((str(p), int(p.stat().st_mtime)) for p in files))
     with _lock:
@@ -69,7 +70,7 @@ def known_contacts():
     return hosts, mails
 
 
-# ---------- Повтор прежних ответов ----------
+# ---------- Repetition of earlier answers ----------
 def _sentences(text):
     return [x.strip() for x in re.split(r"(?<=[.!?])\s+|\n+", text or "") if len(x.strip()) > 25]
 
@@ -80,8 +81,8 @@ def _shingles(text, n=5):
 
 
 def repeat_share(answer, previous):
-    """Насколько новый ответ повторяет прежние ответы окна (0..1): доля предложений, почти дословно бывших раньше.
-    Токены не тратятся. Учитывается и повтор оборота внутри разных предложений (одна и та же подсказка другими словами вокруг)."""
+    """How much the new answer repeats the earlier answers of the window (0..1): the share of sentences that were almost verbatim before.
+    Spends no tokens. A repeated phrase inside different sentences also counts (the same hint with other words around it)."""
     from rapidfuzz import fuzz
     new = _sentences(answer)
     old = [x for a in previous for x in _sentences(a)]
@@ -91,13 +92,13 @@ def repeat_share(answer, previous):
     share = same / len(new)
     old_sh = set().union(*[_shingles(a) for a in previous]) if previous else set()
     common = len(_shingles(answer) & old_sh)
-    # абсолютные пороги: два повторённых предложения или целая повторённая фраза (4+ общих пятёрки слов подряд) уже повтор
+    # absolute thresholds: two repeated sentences or one whole repeated phrase (4+ shared five-word runs in a row) already count as a repeat
     if same >= 2 or common >= 4:
         share = max(share, 0.5)
     return share
 
 
-# ---------- Письмо строго по шаблону ----------
+# ---------- Email strictly by template ----------
 SIGN_WORDS = re.compile(
     r"regards|sincerely|best wishes|kind wishes|yours (?:truly|faithfully|sincerely)|cheers|respectfully|warm wishes"
     r"|с уважением|искренне|всего доброго|всего наилучшего|cordialmente|atentamente|saludos|un saludo|cordialement|salutations"
@@ -108,7 +109,7 @@ URL_SAFE = r"(?<![\w./@:-])"
 
 
 def strip_signature(text, names=()):
-    """Письмо заканчивается последней фразой шаблона. Приписки в конце («С уважением, Алекс, компания …») убираются."""
+    """The email ends with the last phrase of the template. Trailing additions ('Best regards, Alex, company ...') are removed."""
     lines = text.rstrip().split("\n")
     removed = 0
     while len(lines) > 1 and removed < 6:
@@ -117,7 +118,7 @@ def strip_signature(text, names=()):
             lines.pop(); continue
         words = len(last.split())
         if words <= 4 and not re.search(r"[.!?]$", last) and any(n and n.lower() in last.lower() for n in tuple(names) + ("pebble", "nestly")):
-            lines.pop(); removed += 1; continue       # строка с названием компании или приложения: часть подписи
+            lines.pop(); removed += 1; continue       # a line with the company or app name: part of the signature
         if words <= 10 and (SIGN_WORDS.search(last) or (words <= 6 and SIGN_NAME.search(last) and not re.search(r"[.!?]$", last) or last.rstrip(",").strip().lower() in ("alex", "алекс"))):
             lines.pop(); removed += 1; continue
         break
@@ -125,7 +126,7 @@ def strip_signature(text, names=()):
 
 
 def clean_email(answer, project, group):
-    """Приводит письмо к шаблону: без подписи в конце, с названием именно этого приложения (а не Pebble Labs или Nestly) и без заготовок вроде [App Name]."""
+    """Brings the email to the template: no signature at the end, with the name of this very app (not Pebble Labs or Nestly) and without placeholders like [App Name]."""
     text = answer
     if project:
         text = re.sub(r"\[\s*(?:app|product)\s*name\s*\]", project, text, flags=re.I)
@@ -141,8 +142,8 @@ def _name_pattern(name):
 
 
 def clean_app_names(answer, project, group):
-    """Ответ про приложения называет именно выбранный проект: названия других приложений (StepUp и т.п.) и «Pebble Labs» заменяются на него.
-    Ссылки и адреса не трогаются."""
+    """An answer about the apps names exactly the selected project: names of other apps (StepUp etc.) and 'Pebble Labs' are replaced with it.
+    Links and addresses are not touched."""
     if not project or group != "apps":
         return answer
     from support import projects
@@ -159,7 +160,7 @@ _DEV_SITE = re.compile(r"[^.!?\n]*\b(?:https?://)?(?:www\.|help\.)?pebble\.com\b
 
 
 def strip_dev_site(answer, question):
-    """Ссылку на сайт разработчика (pebblelabs.example: там список других приложений) в чате даём, только если клиент сам спросил про сайт или разработчика."""
+    """The link to the developer site (pebblelabs.example: it lists other apps) is given in chat only if the client asked about the site or the developer."""
     if "pebblelabs.example" not in answer.lower() or re.search(r"pebble|web\s?site|\bsite\b|developer|company|сайт|разработчик", question, re.I):
         return answer
     text = _DEV_SITE.sub("", answer)
@@ -169,7 +170,7 @@ def strip_dev_site(answer, question):
     return text or answer
 
 
-# Дежурный вопрос в конце («Which option suits you better?», «Which step are you stuck on?»): клиент на него отвечает, оператору лишняя работа
+# A stock question at the end ("Which option suits you better?", "Which step are you stuck on?"): the client answers it, which is extra work for the operator
 _TAIL_Q = re.compile(r"(?:^|(?<=[.!?\n]))\s*(?:let me know |please let me know |tell me )?(?:which (?:option|one|step|of these|path|way|plan)|would you like|do you want|shall i|should i|"
                      r"is there anything else|anything else i can|what would you prefer|which would you prefer|would you prefer)[^.!?\n]*[.?!]\s*$", re.I)
 
@@ -179,8 +180,8 @@ _GREET_HEAD = re.compile(GREETING.pattern + r"[^.!?\n]{0,30}?[.!?,]+\s+", re.I)
 
 
 def strip_greeting(answer):
-    """Чат: убирает приветствие в начале («Hi there.», «Hello!», «Hola,»): оператор уже поздоровался.
-    Не трогает ответ, если после приветствия почти ничего не остаётся."""
+    """Chat: removes a greeting at the start ('Hi there.', 'Hello!', 'Hola,'): the operator has already said hello.
+    Leaves the answer alone if almost nothing remains after the greeting."""
     m = _GREET_HEAD.match(answer or "")
     if not m:
         return answer
@@ -190,7 +191,7 @@ def strip_greeting(answer):
     return rest[0].upper() + rest[1:]
 
 def strip_tail_question(answer):
-    """Убирает последний дежурный вопрос клиенту. Вопросы по делу («Which phone do you use?») не трогает."""
+    """Removes the last stock question to the client. Questions on the point ('Which phone do you use?') are left."""
     text = answer.rstrip()
     new = _TAIL_Q.sub("", text).rstrip()
     if new == text or len(new) < 0.5 * len(text):
@@ -202,7 +203,7 @@ _META = re.compile(r"[^.!?\n]*(?:\boperator(?:'s|s)?\s+note\b|\bthe client(?:'s|
 
 
 def strip_meta(answer):
-    """Убирает предложения, где модель вслух говорит о приписке оператора («The operator's note doesn't give a clear correction…»)."""
+    """Removes sentences where the model talks aloud about the operator's note ('The operator's note doesn't give a clear correction...')."""
     if not re.search(r"\boperator(?:'s|s)?\s+note\b|\bthe client(?:'s|s)?\s+(?:current |latest )?message\s+(?:says|is|only|just|contains)", answer, re.I):
         return answer
     text = _META.sub("", answer)
@@ -213,7 +214,7 @@ def strip_meta(answer):
 
 
 def trim_to(text, high):
-    """Жёстко укладывает текст в high знаков: сначала убирает последние абзацы, затем последние предложения. Ссылки и начало ответа не трогает."""
+    """Forcibly fits the text into `high` characters: first removes the last paragraphs, then the last sentences. Links and the start of the answer are not touched."""
     text = text.strip()
     if len(text) <= high:
         return text
@@ -222,7 +223,7 @@ def trim_to(text, high):
         paras.pop()
     out = "\n\n".join(paras)
     if len(out) > high:
-        parts = re.split(r"(?<=[.!?])\s+(?=\S)", out)      # предложения (абзац может содержать строки шагов: делим и по строкам)
+        parts = re.split(r"(?<=[.!?])\s+(?=\S)", out)      # sentences (a paragraph may contain step lines: split by lines as well)
         while len(parts) > 1 and len(" ".join(parts)) > high:
             parts.pop()
         out = " ".join(parts) if len(parts) > 1 else out[:high].rsplit(" ", 1)[0]
@@ -240,7 +241,7 @@ def chat_range():
 
 
 def check_answer(answer, mode="chat", language=""):
-    """Возвращает {"ok": нет ли предупреждений, "issues": [{"level": "warn" | "info", "code", "text"}]}."""
+    """Returns {"ok": whether there are no warnings, "issues": [{"level": "warn" | "info", "code", "text"}]}."""
     text = (answer or "").strip()
     issues = []
 
@@ -248,48 +249,48 @@ def check_answer(answer, mode="chat", language=""):
         issues.append({"level": level, "code": code, "text": message})
 
     if not text:
-        return {"ok": False, "issues": [{"level": "warn", "code": "empty", "text": "Ответ пустой."}]}
+        return {"ok": False, "issues": [{"level": "warn", "code": "empty", "text": tr("The answer is empty.")}]}
     if config.UNKNOWN_MARK in text:
-        add("warn", "unknown", "Модель ответила «НЕ_ЗНАЮ»: в базе знаний нет ответа.")
-    if re.search(r"\*\*|^\s*#{1,6}\s|`|^\s*\|.+\|.+\|", text, re.M):    # флаг отдельно: в Python 3.11+ (?m) посреди выражения — ошибка
-        add("warn", "markdown", "Осталась разметка Markdown (**, #, `): клиент увидит эти символы.")
+        add("warn", "unknown", tr("The model answered \"{mark}\": the knowledge base has no answer.", mark=config.UNKNOWN_MARK))
+    if re.search(r"\*\*|^\s*#{1,6}\s|`|^\s*\|.+\|.+\|", text, re.M):    # flags passed separately: in Python 3.11+ a (?m) in the middle of an expression is an error
+        add("warn", "markdown", tr("Markdown markup is left (**, #, `): the client will see these characters."))
     if PLACEHOLDER.search(text):
-        add("warn", "placeholder", "Остались заготовки в скобках [...]: впишите, что должно быть вместо них.")
+        add("warn", "placeholder", tr("Placeholders in brackets [...] are left: fill in what should be there."))
     if PROMISE.search(text):
-        add("warn", "promise", "Похоже на обещание или гарантию: так писать нельзя.")
+        add("warn", "promise", tr("Looks like a promise or guarantee: this cannot be written."))
 
     hosts, mails = known_contacts()
     for url in dict.fromkeys(URL.findall(text)):
         if _host(url) not in hosts and not any(_host(url).endswith("." + h) for h in hosts):
-            add("warn", "link", f"Ссылка {url.rstrip('.,;')} не встречается в базе знаний и шаблонах: проверьте, что она настоящая.")
+            add("warn", "link", tr("The link {url} is not found in the knowledge base and templates: check that it is real.", url=url.rstrip(".,;")))
     for mail in dict.fromkeys(MAIL.findall(text)):
         if mail.lower() not in mails:
-            add("warn", "mail", f"Почта {mail} не встречается в базе знаний и шаблонах: возможно, выдумана.")
+            add("warn", "mail", tr("The email {mail} is not found in the knowledge base and templates: it may be made up.", mail=mail))
 
     letters = [ch for ch in text if ch.isalpha()]
     if letters and language and language not in CYRILLIC_LANGS:
         cyr = sum(1 for ch in letters if "Ѐ" <= ch <= "ӿ")
         if cyr >= 4 and cyr / len(letters) > 0.05:
-            add("warn", "russian", "В ответе есть русский текст, а клиент пишет не по-русски: возможно, в ответ попала ваша пометка.")
+            add("warn", "russian", tr("The answer contains Russian text but the client does not write in Russian: your note may have got into the answer."))
     if language and language != "English":
         guess, score = prompt_builder.guess_language(text)
         if guess == "English" and score >= 4:
-            add("warn", "language", f"Ответ получился на английском, а клиент писал на языке: {language}.")
+            add("warn", "language", tr("The answer came out in English but the client wrote in: {language}.", language=language))
 
     if mode == "chat":
         tail = re.split(r"(?<=[.!?])\s+", text)[-1] if text else ""
         if tail.rstrip().endswith(("?", "？", "؟")):
-            add("warn", "question", "Ответ заканчивается вопросом клиенту: клиент на него ответит. Оставьте, только если ответ нужен, чтобы помочь сейчас.")
+            add("warn", "question", tr("The answer ends with a question to the client: the client will answer it. Keep it only if the reply is needed to help right now."))
         if GREETING.search(text[:60]):
-            add("warn", "greeting", "В чате ответ не должен начинаться с приветствия: оператор уже поздоровался.")
+            add("warn", "greeting", tr("In chat the answer must not start with a greeting: the operator has already said hello."))
         if "—" in text or "–" in text:
-            add("info", "dash", "В чате не используем длинное тире (правило чата).")
+            add("info", "dash", tr("We do not use the long dash in chat (chat rule)."))
         if EMOJI.search(text):
-            add("info", "emoji", "В ответе эмодзи: по правилам чата их не ставим (кроме клиентов из Латинской Америки).")
+            add("info", "emoji", tr("The answer has emoji: by the chat rules we do not use them (except for clients from Latin America)."))
         low, high = chat_range()
         n = len(text)
         if n < low * 0.8 or n > high * 1.15:
-            add("info", "length", f"Длина {n} знаков, выбранный диапазон {low}–{high}.")
+            add("info", "length", tr("Length is {n} characters, the selected range is {low}–{high}.", n=n, low=low, high=high))
     return {"ok": not any(i["level"] == "warn" for i in issues), "issues": issues}
 
 
@@ -299,6 +300,7 @@ _HEDGE = re.compile(
     r"|\bI (?:don't|do not) have (?:a |any |the )?(?:verified |confirmed |exact |specific |precise |official )?(?:information|data|details|confirmation|cut-off|deadline|time|date|answer|figure)\b"
     r"|\b(?:not able|unable|can't|cannot) to (?:give|provide|tell|share|state)(?: you)? (?:a |the |an )?(?:specific|exact|precise|verified|definite)\b"
     r"|\bprefer not to guess\b|\binformation available to me\b|\bI'm not (?:sure|certain)\b"
+    # Russian hedges: the model may still produce them when the operator notes are in Russian
     r"|не могу (?:подтвердить|гарантировать|обещать|проверить|точно сказать)"
     r"|у меня нет (?:информации|данных|подтверждения|точных)"
     r"|в (?:источниках|базе знаний|документации)"
@@ -310,14 +312,14 @@ _HEDGE = re.compile(
 
 
 def strip_hedge(answer):
-    """Чат: убирает фразы «не могу подтвердить по источникам», «у меня нет информации» (английский). Не трогает, если останется мало."""
+    """Chat: removes phrases like 'I cannot confirm from the sources', 'I have no information' (English). Leaves the text alone if too little would remain."""
     new = _HEDGE.sub("", answer or "")
     new = re.sub(r"[ \t]{2,}", " ", new)
     new = re.sub(r"\n{3,}", "\n\n", new).strip()
     return new if len(new) >= 40 and len(new) >= 0.3 * len((answer or "").strip()) else answer
 
 
-# Письмо: приветствие и имя Alex на языке и в алфавите клиента (в арабском письме не «Hello,» и не латинское Alex)
+# Email: greeting and the name Alex in the client's language and script (an Arabic email gets neither "Hello," nor a Latin Alex)
 EMAIL_GREETING = {
     "arabic": "مرحبًا،", "russian": "Здравствуйте,", "ukrainian": "Вітаю,", "spanish": "Hola,", "portuguese": "Olá,", "french": "Bonjour,",
     "german": "Hallo,", "italian": "Salve,", "turkish": "Merhaba,", "indonesian": "Halo,", "malay": "Helo,", "vietnamese": "Xin chào,",
@@ -340,7 +342,7 @@ def _lang_key(language):
 
 
 def localize_email(answer, language):
-    """Первая строка письма-приветствие и имя Alex переводятся на язык клиента, если модель оставила их по-английски."""
+    """The first line of the email (the greeting) and the name Alex are translated into the client language if the model left them in English."""
     k = _lang_key(language)
     if not k or "english" in (language or "").lower():
         return answer
@@ -353,7 +355,7 @@ def localize_email(answer, language):
     return "\n\n".join(paras)
 
 
-# «Передали разработчикам / мы свяжемся с вами в этом чате»: так отвечать нельзя никогда
+# "Passed to the developers / we will contact you in this chat": such replies are never allowed (Russian patterns included for Russian-language clients)
 _HANDOFF = re.compile(
     r"[^.!?\n]*(?:(?:\b(?:we|i)(?:'ve| have| will|'ll| are|'m| am)?\s+(?:already\s+)?|\b(?:has|have) been\s+|\b(?:was|is|are)\s+)\b(?:forward(?:ed|ing)?|pass(?:ed|ing)?|escalat(?:ed|ing)?|report(?:ed|ing)?|sen[dt]|relay(?:ed)?|hand(?:ed|ing)?)\b[^.!?\n]{0,60}\b(?:developers?|development team|dev team|tech(?:nical)? (?:team|department|specialists?)|engineers?|programmers?)\b"
     r"|\b(?:developers?|development team|dev team|tech(?:nical)? (?:team|department))\b[^.!?\n]{0,40}\b(?:will|would|are going to|is going to)\b[^.!?\n]{0,40}\b(?:look|check|fix|review|contact|investigate|get back)\b"
@@ -363,7 +365,7 @@ _HANDOFF = re.compile(
 
 
 def strip_handoff(answer):
-    """Вырезает предложения о передаче вопроса разработчикам; если ответ целиком такой, оставляет его как есть."""
+    """Cuts sentences about handing the question over to developers; if the whole answer is like that, leaves it as is."""
     text = _HANDOFF.sub("", answer)
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"(?m)^[ \t]+|[ \t]+$", "", text)
@@ -371,8 +373,8 @@ def strip_handoff(answer):
     return text or answer
 
 
-# Фильтры режут текст по предложениям, а точка внутри ссылки принималась за конец предложения и от ссылки оставался хвост
-# («there.com/en/contacts/»). Поэтому на время фильтра ссылки и адреса прячутся.
+# The filters cut text by sentences, and a dot inside a link was taken for the end of a sentence, leaving a tail of the link
+# ("there.com/en/contacts/"). So links and addresses are hidden while the filter runs.
 _LINK = re.compile(r"(?:https?://|www\.)[^\s<>\"']*[^\s<>\"'.,;:!?)\]]|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b(?:[\w-]+\.)+(?:com|net|org|io|ru|app|co)\b(?:/[^\s<>\"']*[^\s<>\"'.,;:!?)\]])?/?", re.I)
 
 
@@ -388,7 +390,7 @@ def _keep_links(fn, skip=""):
 
         out = fn(_LINK.sub(hide, answer or ""), *args, **kwargs)
         def restore(m):
-            i = int(m.group(1))                    # клиент мог сам написать LINKTOKEN99Z: такой номер оставляем как есть
+            i = int(m.group(1))                    # the client may have written LINKTOKEN99Z themselves: such a number is left as is
             return links[i] if 0 <= i < len(links) else m.group(0)
         return re.sub(r"LINKTOKEN(\d+)Z", restore, out)
 
@@ -406,7 +408,7 @@ trim_to = _keep_links(trim_to)
 
 
 def fit_points(text, high):
-    """Укладывает в high знаков, не теряя пунктов: убирает последнее предложение самого длинного абзаца (предложения со ссылками остаются)."""
+    """Fits into `high` characters without losing points: removes the last sentence of the longest paragraph (sentences with links stay)."""
     paras = text.split("\n\n")
     while len("\n\n".join(paras)) > high:
         best = None

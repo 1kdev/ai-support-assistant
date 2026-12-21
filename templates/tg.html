@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
@@ -7,6 +7,10 @@
 <meta name="color-scheme" content="light dark">
 <title>AI-Support</title>
 <link rel="stylesheet" href="/static/tg/tg.css?v={{ ver }}">
+<script src="/static/common/i18n.js?v={{ ver }}"></script>
+<!-- ru.app.js is loaded after ru.pages.js on purpose: where both define a key ("Copy"), the app wording wins -->
+<script src="/static/common/i18n/ru.pages.js?v={{ ver }}"></script>
+<script src="/static/common/i18n/ru.app.js?v={{ ver }}"></script>
 <script src="/static/common/keyboard.js?v={{ ver }}" defer></script>
 <script src="/static/tg/tg.js?v={{ ver }}" defer></script>
 </head>
@@ -14,87 +18,87 @@
 <div id="app" class="app">
   <header class="top">
     <div class="brand">AI-Support</div>
-    <div class="top-r"><span id="cost" class="cost"></span></div>
+    <div class="top-r"><span id="cost" class="cost"></span><button type="button" id="lang" class="lang-btn" aria-label="Language" data-i18n-attr="aria-label:Language"></button></div>
   </header>
 
   <div id="gate" class="gate">
     <div class="gate-card">
       <div class="spin"></div>
-      <p id="gate-text">Вход через Telegram…</p>
+      <p id="gate-text" data-i18n>Signing in via Telegram…</p>
     </div>
   </div>
 
-  <!-- Чат с клиентами -->
+  <!-- Customer chat -->
   <section id="v-chat" class="view hidden">
     <div class="bar">
       <div class="seg" id="mode">
-        <button type="button" data-v="chat" class="on">Чат</button>
+        <button type="button" data-v="chat" class="on" data-i18n>Chat</button>
         <button type="button" data-v="email">Email</button>
       </div>
-      <select id="project" aria-label="Проект"></select>
+      <select id="project" aria-label="Project" data-i18n-attr="aria-label:Project"></select>
     </div>
     <div class="bar bar2">
-      <select id="win" aria-label="Окно"></select>
-      <button type="button" class="ic-btn" id="win-del" aria-label="Удалить окно" data-ic="trash"></button>
-      <button type="button" class="ic-btn" id="win-new" aria-label="Новое окно" data-ic="plus"></button>
+      <select id="win" aria-label="Window" data-i18n-attr="aria-label:Window"></select>
+      <button type="button" class="ic-btn" id="win-del" aria-label="Delete window" data-i18n-attr="aria-label:Delete window" data-ic="trash"></button>
+      <button type="button" class="ic-btn" id="win-new" aria-label="New window" data-i18n-attr="aria-label:New window" data-ic="plus"></button>
     </div>
     <div class="list" id="chat-list"></div>
     <div class="composer">
-      <div class="reply hidden" id="chat-reply"><span class="reply-bar"></span><div class="reply-body"><b>Ответ на сообщение</b><span id="chat-reply-text"></span></div><button type="button" id="chat-reply-x" aria-label="Не отвечать">×</button></div>
+      <div class="reply hidden" id="chat-reply"><span class="reply-bar"></span><div class="reply-body"><b data-i18n>Reply to message</b><span id="chat-reply-text"></span></div><button type="button" id="chat-reply-x" aria-label="Do not reply" data-i18n-attr="aria-label:Do not reply">×</button></div>
       <div class="thumbs" id="chat-thumbs"></div>
-      <textarea id="chat-input" rows="1" placeholder="Вопрос клиента…"></textarea>
+      <textarea id="chat-input" rows="1" placeholder="Customer question…" data-i18n-attr="placeholder:Customer question…"></textarea>
       <div class="c-bar">
-        <button type="button" class="ic-btn" id="chat-attach" aria-label="Скриншот" data-ic="image"></button>
+        <button type="button" class="ic-btn" id="chat-attach" aria-label="Screenshot" data-i18n-attr="aria-label:Screenshot" data-ic="image"></button>
         <input type="file" id="chat-file" accept="image/*" multiple hidden>
-        <button type="button" class="send" id="chat-send" aria-label="Ответить" data-ic="send"></button>
+        <button type="button" class="send" id="chat-send" aria-label="Reply" data-i18n-attr="aria-label:Reply" data-ic="send"></button>
       </div>
     </div>
   </section>
 
-  <!-- Тикет -->
+  <!-- Ticket -->
   <section id="v-ticket" class="view hidden">
     <div class="scroll">
-      <h1 class="h">Тикет</h1>
-      <p class="muted">Вставьте сырой текст обращения: модель сделает название и описание.</p>
-      <label class="lbl">Проект<select id="t-project"></select></label>
-      <textarea id="t-text" class="box" rows="6" placeholder="Опишите проблему клиента…"></textarea>
-      <button type="button" class="primary wide" id="t-go" data-ic="sparkles">Сделать тикет</button>
+      <h1 class="h" data-i18n>Ticket</h1>
+      <p class="muted" data-i18n>Paste the raw text of the request: the model will write a title and a description.</p>
+      <label class="lbl"><span data-i18n>Project</span><select id="t-project"></select></label>
+      <textarea id="t-text" class="box" rows="6" placeholder="Describe the customer's problem…" data-i18n-attr="placeholder:Describe the customer's problem…"></textarea>
+      <button type="button" class="primary wide" id="t-go" data-ic="sparkles"><span data-i18n>Create ticket</span></button>
       <div id="t-out" class="hidden">
-        <div class="card"><div class="card-h"><b>Название</b><button type="button" class="ic-btn sm" data-copy="t-title" data-ic="copy" aria-label="Копировать"></button></div><div id="t-title" class="txt"></div></div>
-        <div class="card"><div class="card-h"><b>Описание</b><button type="button" class="ic-btn sm" data-copy="t-desc" data-ic="copy" aria-label="Копировать"></button></div><div id="t-desc" class="txt"></div></div>
+        <div class="card"><div class="card-h"><b data-i18n>Title</b><button type="button" class="ic-btn sm" data-copy="t-title" data-ic="copy" aria-label="Copy" data-i18n-attr="aria-label:Copy"></button></div><div id="t-title" class="txt"></div></div>
+        <div class="card"><div class="card-h"><b data-i18n>Description</b><button type="button" class="ic-btn sm" data-copy="t-desc" data-ic="copy" aria-label="Copy" data-i18n-attr="aria-label:Copy"></button></div><div id="t-desc" class="txt"></div></div>
       </div>
     </div>
   </section>
 
-  <!-- Ассистент -->
+  <!-- Assistant -->
   <section id="v-assistant" class="view hidden">
     <div class="bar bar2">
-      <select id="as-win" aria-label="Чат"></select>
-      <button type="button" class="ic-btn" id="as-del" aria-label="Удалить чат" data-ic="trash"></button>
-      <button type="button" class="ic-btn" id="as-new" aria-label="Новый чат" data-ic="plus"></button>
+      <select id="as-win" aria-label="Chat" data-i18n-attr="aria-label:Chat"></select>
+      <button type="button" class="ic-btn" id="as-del" aria-label="Delete chat" data-i18n-attr="aria-label:Delete chat" data-ic="trash"></button>
+      <button type="button" class="ic-btn" id="as-new" aria-label="New chat" data-i18n-attr="aria-label:New chat" data-ic="plus"></button>
     </div>
     <div class="list" id="as-list"></div>
     <div class="composer">
       <div class="thumbs" id="as-thumbs"></div>
-      <textarea id="as-input" rows="1" placeholder="Спросите что угодно…"></textarea>
+      <textarea id="as-input" rows="1" placeholder="Ask anything…" data-i18n-attr="placeholder:Ask anything…"></textarea>
       <div class="c-bar">
-        <button type="button" class="ic-btn" id="as-attach" aria-label="Фото" data-ic="image"></button>
+        <button type="button" class="ic-btn" id="as-attach" aria-label="Photo" data-i18n-attr="aria-label:Photo" data-ic="image"></button>
         <input type="file" id="as-file" accept="image/*" multiple hidden>
-        <button type="button" class="send" id="as-send" aria-label="Отправить" data-ic="send"></button>
+        <button type="button" class="send" id="as-send" aria-label="Send" data-i18n-attr="aria-label:Send" data-ic="send"></button>
       </div>
     </div>
   </section>
 
   <nav class="tabs hidden" id="tabs">
-    <button type="button" data-view="chat" class="on" data-ic="chat"><span>Чат</span></button>
-    <button type="button" data-view="ticket" data-ic="ticket"><span>Тикет</span></button>
-    <button type="button" data-view="assistant" data-ic="bulb"><span>Ассистент</span></button>
+    <button type="button" data-view="chat" class="on" data-ic="chat"><span data-i18n>Chat</span></button>
+    <button type="button" data-view="ticket" data-ic="ticket"><span data-i18n>Ticket</span></button>
+    <button type="button" data-view="assistant" data-ic="bulb"><span data-i18n>Assistant</span></button>
   </nav>
-  <div id="sheet" class="sheet hidden" role="dialog" aria-label="Действия с сообщением">
+  <div id="sheet" class="sheet hidden" role="dialog" aria-label="Message actions" data-i18n-attr="aria-label:Message actions">
     <div class="sheet-box">
       <div class="sheet-quote" id="sheet-quote"></div>
       <div class="sheet-acts" id="sheet-acts"></div>
-      <button type="button" class="sheet-cancel" id="sheet-cancel">Отмена</button>
+      <button type="button" class="sheet-cancel" id="sheet-cancel" data-i18n>Cancel</button>
     </div>
   </div>
   <div id="toast" class="toast"></div>

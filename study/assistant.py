@@ -1,10 +1,10 @@
-"""Раздел «Ассистент»: универсальный чат-помощник (код, тексты, анализ, идеи), не связанный с поддержкой клиентов.
+"""The "Assistant" section: a general-purpose chat helper (code, texts, analysis, ideas) unrelated to customer support.
 
-Отвечает прямо и по делу:
-- у каждого чата свой контекст; модель получает правила, память (rules/assistant_memory.md), выжимку старой части
-  переписки и несколько последних сообщений, а не всю переписку;
-- «Запомни: ...» дописывает строку в память без запроса к модели;
-- вся переписка хранится в data/assistant.json.
+Answers directly and to the point:
+- every chat has its own context; the model gets the rules, the memory (rules/assistant_memory.md), a digest of the older part
+  of the conversation and a few latest messages, not the whole conversation;
+- "Remember: ..." appends a line to the memory without a model request;
+- the whole conversation is stored in data/assistant.json.
 """
 import json
 import os
@@ -14,13 +14,14 @@ import uuid
 
 import config
 from services import llm_client
+from services.i18n import tr
 from study import project_tools
 from support.prompt_builder import read_text
 
 DIALOG_FILE = config.DATA_DIR / "assistant.json"
 RULES_FILE = config.BASE_DIR / "rules" / "assistant.md"
 MEMORY_FILE = config.BASE_DIR / "rules" / "assistant_memory.md"
-REMEMBER = ("запомни:", "запомни ")
+REMEMBER = ("remember:", "запомни:", "запомни ")      # English prefix plus the Russian ones (the operator may write in Russian)
 _lock = threading.Lock()
 
 DEFAULT_RULES = """You are a personal AI assistant for one person: a support operator who also maintains and learns to code their own Python/Flask tool. Reply in the language the user writes in (usually Russian).
@@ -47,7 +48,7 @@ SUMMARY_RULES = ("Compress this conversation into notes for the assistant, in th
 
 
 def _new_chat():
-    return {"id": uuid.uuid4().hex[:8], "title": "Новый чат", "messages": [], "summary": "", "summarized": 0}
+    return {"id": uuid.uuid4().hex[:8], "title": tr("New chat"), "messages": [], "summary": "", "summarized": 0}
 
 
 def _load():
@@ -76,7 +77,7 @@ def _save(data):
 
 def _title(text):
     line = " ".join(text.split())
-    return line[:36] + ("…" if len(line) > 36 else "") or "Новый чат"
+    return line[:36] + ("…" if len(line) > 36 else "") or tr("New chat")
 
 
 def _pick(data, chat_id):
@@ -120,7 +121,7 @@ def clear(chat_id=None):
     with _lock:
         data = _load()
         chat = _pick(data, chat_id)
-        chat.update(messages=[], summary="", summarized=0, title="Новый чат")
+        chat.update(messages=[], summary="", summarized=0, title=tr("New chat"))
         _save(data)
         return _view(data)
 
@@ -138,12 +139,12 @@ def delete(chat_id):
 
 
 def model():
-    return config.ASSISTANT_MODEL or None       # пусто = основная модель
+    return config.ASSISTANT_MODEL or None       # empty = the main model
 
 
 def _cut(text):
     limit = config.ASSISTANT_MESSAGE_MAX
-    return text if len(text) <= limit else text[:limit] + "\n…(обрезано)"
+    return text if len(text) <= limit else text[:limit] + tr("\n…(truncated)")
 
 
 PHOTO_RULE = ("The user's message may include a transcription of their screenshot or photo, read by a vision model. "
@@ -205,17 +206,17 @@ def remember(text):
 
 
 def ask(text, chat_id=None, photo="", allow_lookup=False):
-    """Возвращает (ответ, токены или None, если модель не вызывалась, чаты)."""
+    """Returns (answer, tokens or None if the model was not called, chats)."""
     with _lock:
         data = _load()
         chat = _pick(data, chat_id)
         now = int(time.time() * 1000)
         if photo and not text:
-            text = "Посмотри на скриншот."
+            text = tr("Look at the screenshot.")
         note = None if photo else remember(text)
         looked = []
         if note:
-            answer, tokens = "Запомнила: " + note, None
+            answer, tokens = tr("Remembered: ") + note, None
         else:
             recent = chat["messages"][max(chat["summarized"], len(chat["messages"]) - config.ASSISTANT_CONTEXT_MESSAGES):]
             with_photo = bool(photo) or any(m.get("photo") for m in recent)
@@ -240,8 +241,8 @@ def ask(text, chat_id=None, photo="", allow_lookup=False):
                               + ("Now answer the user's question; no more requests." if last else "Answer the user's question now, or request more only if essential.")}]
             if answer is None:
                 answer = reply
-            if project_tools.parse_commands(answer):          # модель так и не ответила словами
-                answer = "Не удалось собрать ответ по коду: попробуйте уточнить, какой файл или функцию смотреть."
+            if project_tools.parse_commands(answer):          # the model never answered in words
+                answer = tr("Could not put together an answer from the code: try to specify which file or function to look at.")
         if not chat["messages"]:
             chat["title"] = _title(text)
         mine = {"role": "user", "content": text, "t": now}

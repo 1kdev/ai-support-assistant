@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 
 <head>
   <script src="/static/app/theme.js?v={{ ver }}"></script>
@@ -30,29 +30,29 @@
 <header>
   <h1>AI-Support</h1>
   <nav>
-    <button class="tab active" id="nav-answer">Чат</button>
-    <button class="tab" id="nav-ticket">Тикеты</button>
-    <button class="tab" id="nav-assistant">Ассистент</button>
-    <button class="tab" id="nav-training">Тренировка</button>
-    <button class="tab" id="nav-cache">Кэш</button>
-    <button class="tab" id="nav-notif">Уведомления<span id="notif-badge" class="notif-badge hidden"></span></button>
-    <button class="tab" id="nav-settings">Настройки</button>
+    <button class="tab active" id="nav-answer" data-i18n>Chat</button>
+    <button class="tab" id="nav-ticket" data-i18n>Tickets</button>
+    <button class="tab" id="nav-assistant" data-i18n>Assistant</button>
+    <button class="tab" id="nav-training" data-i18n>Training</button>
+    <button class="tab" id="nav-cache" data-i18n>Cache</button>
+    <button class="tab" id="nav-notif"><span data-i18n>Notifications</span><span id="notif-badge" class="notif-badge hidden"></span></button>
+    <button class="tab" id="nav-settings" data-i18n>Settings</button>
   </nav>
-  <div id="usage" title="Расход токенов и денег за всё время">
-    <div class="row between"><span>Токены: <b id="u-total">0</b></span><span><b id="u-cost">$0.0000</b></span></div>
+  <div id="usage" title="Token and money usage of all time" data-i18n-attr="title:Token and money usage of all time">
+    <div class="row between"><span><span data-i18n>Tokens:</span> <b id="u-total">0</b></span><span><b id="u-cost">$0.0000</b></span></div>
     <div class="bar"><div id="u-bar"></div></div>
-    <div class="row between"><span id="u-million">0 из 1 000 000</span><span id="u-extra"></span></div>
+    <div class="row between"><span id="u-million" data-i18n>0 of 1,000,000</span><span id="u-extra"></span></div>
     <div id="u-balance" class="u-balance hidden"></div>
-        <!-- <div class="row between" style="flex-wrap:nowrap;gap:8px"><span>Модель</span><b id="u-model" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="">—</b></div> -->
+        <!-- <div class="row between" style="flex-wrap:nowrap;gap:8px"><span>Model</span><b id="u-model" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="">—</b></div> -->
   </div>
 </header>
 
-<!-- компьютер: список окон чата сбоку (в телефоне не показывается, окна там в листе) -->
-<aside id="queue" class="queue" aria-label="Очередь диалогов">
-  <div class="q-head"><span class="q-title">Очередь диалогов</span><span id="q-count" class="q-count"></span></div>
+<!-- desktop: list of chat windows on the side (not shown on a phone, where the windows are in a sheet) -->
+<aside id="queue" class="queue" aria-label="Dialog queue" data-i18n-attr="aria-label:Dialog queue">
+  <div class="q-head"><span class="q-title" data-i18n>Dialog queue</span><span id="q-count" class="q-count"></span></div>
   <div id="q-slot" class="q-slot"></div>
   <div id="q-foot" class="q-foot"></div>
-  <a class="made-by" href="https://github.com/1kdev" target="_blank" rel="noopener" title="Автор проекта: github.com/1kdev">by 1kdev</a>
+  <a class="made-by" href="https://github.com/1kdev" target="_blank" rel="noopener" title="Project author: github.com/1kdev" data-i18n-attr="title:Project author: github.com/1kdev">by 1kdev</a>
 </aside>
 
 <main>
@@ -61,23 +61,23 @@
   <div id="topbar" class="topbar hidden"><span id="topbar-title"></span>
   </div>
 
-  <!-- окна чата: вкладки сверху, действия в меню «⋯» -->
+  <!-- chat windows: tabs on top, actions in the "⋯" menu -->
   <div id="win-bar" class="win-bar">
-    <button type="button" id="side-btn" class="win-more" data-ic="sidebar" aria-pressed="false" title="Скрыть или показать боковое меню" aria-label="Скрыть или показать боковое меню"></button>
+    <button type="button" id="side-btn" class="win-more" data-ic="sidebar" aria-pressed="false" title="Hide or show the side menu" aria-label="Hide or show the side menu" data-i18n-attr="title:Hide or show the side menu;aria-label:Hide or show the side menu"></button>
     <div id="lg-chats" class="win-tabs" role="tablist"></div>
     <label class="row win-project">
-          <select id="project" aria-label="Проект" title="Проект"></select>
+          <select id="project" aria-label="Project" title="Project" data-i18n-attr="aria-label:Project;title:Project"></select>
         </label>
     <span id="lg-menu-wrap" class="dd win-more-wrap">
-      <button type="button" id="lg-menu" class="win-more" data-ic="sliders" title="Контекст диалога, переименование, очистка окна" aria-haspopup="menu" aria-expanded="false" aria-label="Меню окна"></button>
+      <button type="button" id="lg-menu" class="win-more" data-ic="sliders" title="Dialog context, rename, clear window" aria-haspopup="menu" aria-expanded="false" aria-label="Window menu" data-i18n-attr="title:Dialog context, rename, clear window;aria-label:Window menu"></button>
     </span>
   </div>
 
-  <!-- ===== Экран «Ответ» ===== -->
+  <!-- ===== "Answer" screen ===== -->
   <section id="view-answer">
-    <!-- беседа: история окна и текущий ответ -->
+    <!-- conversation: window history and the current answer -->
     <div id="conv" class="conv">
-      <div class="conv-empty muted">Здесь появится ответ модели и история этого окна. Вставьте вопрос клиента в поле ниже.</div>
+      <div class="conv-empty muted" data-i18n>The model's answer and this window's history will appear here. Paste the customer's question in the field below.</div>
       <div id="error" class="notice err hidden"></div>
 
     <div id="lg-card" class="lg-card hidden">
@@ -86,32 +86,32 @@
     <div id="result" class="msg hidden">
       <div id="user-quote" class="reply-quote hidden"></div>
       <div id="user-bubble" class="user-bubble"></div>
-      <div id="wait-row" class="answer wait-row"><span class="dots"><i></i><i></i><i></i></span><span id="wait-text">Думаю…</span></div>
+      <div id="wait-row" class="answer wait-row"><span class="dots"><i></i><i></i><i></i></span><span id="wait-text" data-i18n>Thinking…</span></div>
 
       <div id="cached-block" class="msg-note hidden">
-        <div class="label">Сохранённый вопрос</div>
+        <div class="label" data-i18n>Saved question</div>
         <div id="cached-question" class="quote"></div>
       </div>
 
-      <!-- пояснения свёрнуты: нажатие на строку выдвигает их, повторное задвигает -->
+      <!-- explanations are collapsed: clicking the row expands them, clicking again collapses them -->
       <div id="shot-block" class="disc hidden">
-        <button type="button" class="disc-btn" aria-expanded="false"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Что модель прочитала на скриншоте</span></button>
+        <button type="button" class="disc-btn" aria-expanded="false"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-i18n>What the model read in the screenshot</span></button>
         <div class="disc-body"><div><div id="shot-text" class="quote"></div></div></div>
       </div>
       <div id="used-block" class="disc hidden">
-        <button type="button" class="disc-btn" aria-expanded="false"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="used-title">Опиралась на сохранённые ответы</span></button>
+        <button type="button" class="disc-btn" aria-expanded="false"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="used-title" data-i18n>Relied on saved answers</span></button>
         <div class="disc-body"><div><div id="used-text" class="quote"></div></div></div>
       </div>
 
-      <div id="unknown-note" class="msg-note hidden">
-        В базе знаний нет ответа на этот вопрос. Напишите ответ вручную, его можно сохранить в кэш.
+      <div id="unknown-note" class="msg-note hidden" data-i18n>
+        The knowledge base has no answer to this question. Write the answer manually, you can save it to the cache.
       </div>
 
       <div id="answer-view" class="answer"></div>
-      <textarea id="answer-edit" class="hidden" rows="9" placeholder="Ответ клиенту…"></textarea>
+      <textarea id="answer-edit" class="hidden" rows="9" placeholder="Reply to the customer…" data-i18n-attr="placeholder:Reply to the customer…"></textarea>
 
       <div id="check-box" class="check-box hidden"></div>
-      <div id="translate-box" class="tr-box hidden"><div class="tr-label" data-ic="languages">Перевод для вас, клиенту не отправляется</div><div id="translate-text" class="tr-text"></div></div>
+      <div id="translate-box" class="tr-box hidden"><div class="tr-label" data-ic="languages" data-i18n>Translation for you, not sent to the customer</div><div id="translate-text" class="tr-text"></div></div>
       <div class="msg-meta">
         <span id="topic" class="topic-chip hidden"></span>
         <span id="tone" class="tone-chip hidden"></span>
@@ -120,19 +120,19 @@
         <span id="tokens"></span>
       </div>
       <div class="msg-actions">
-        <button id="copy" data-tip="Копировать ответ клиенту" aria-label="Копировать ответ"></button>
-        <button id="save" data-tip="Сохранить в кэш: в следующий раз такой вопрос сразу получит этот ответ, без модели и без расхода токенов" aria-label="Сохранить в кэш"></button>
-        <button id="edit" data-tip="Править текст вручную" aria-label="Править текст"></button>
-        <button id="retry" class="hidden" data-tip="Спросить модель заново: ответ из кэша заменится ответом модели" aria-label="Спросить модель заново"></button>
+        <button id="copy" data-tip="Copy the answer for the customer" aria-label="Copy answer" data-i18n-attr="data-tip:Copy the answer for the customer;aria-label:Copy answer"></button>
+        <button id="save" data-tip="Save to cache: next time this question gets this answer immediately, without the model and without spending tokens" aria-label="Save to cache" data-i18n-attr="data-tip:Save to cache: next time this question gets this answer immediately, without the model and without spending tokens;aria-label:Save to cache"></button>
+        <button id="edit" data-tip="Edit the text manually" aria-label="Edit text" data-i18n-attr="data-tip:Edit the text manually;aria-label:Edit text"></button>
+        <button id="retry" class="hidden" data-tip="Ask the model again: the cached answer will be replaced by the model's answer" aria-label="Ask the model again" data-i18n-attr="data-tip:Ask the model again: the cached answer will be replaced by the model's answer;aria-label:Ask the model again"></button>
         <span class="msg-assist">
           <span class="msg-sep"></span>
-          <button id="rw-fix" type="button" data-ic="sparkles" data-tip="Поправить: напишите, что изменить, и ИИ перепишет ответ" aria-label="Поправить"></button>
-          <button id="rw-translate" type="button" data-tip="Перевести на русский для вас (клиенту перевод не уходит)" aria-label="Перевести на русский"></button>
-          <button id="rw-undo" type="button" class="hidden" data-tip="Вернуть текст до правок" aria-label="Вернуть текст до правок"></button>
+          <button id="rw-fix" type="button" data-ic="sparkles" data-tip="Fix: write what to change and the AI will rewrite the answer" aria-label="Fix" data-i18n-attr="data-tip:Fix: write what to change and the AI will rewrite the answer;aria-label:Fix"></button>
+          <button id="rw-translate" type="button" data-tip="Translate to Russian for you (the translation is not sent to the customer)" aria-label="Translate to Russian" data-i18n-attr="data-tip:Translate to Russian for you (the translation is not sent to the customer);aria-label:Translate to Russian"></button>
+          <button id="rw-undo" type="button" class="hidden" data-tip="Restore the text before edits" aria-label="Restore the text before edits" data-i18n-attr="data-tip:Restore the text before edits;aria-label:Restore the text before edits"></button>
           <span class="msg-sep"></span>
-          <button id="like" class="thumb-btn" type="button" aria-pressed="false" data-tip="Хороший ответ: на похожие вопросы модель будет отвечать так же" aria-label="Хороший ответ"></button>
-          <button id="dislike" class="thumb-btn" type="button" aria-pressed="false" data-tip="Плохой ответ: модель запомнит, как не надо отвечать на похожие вопросы" aria-label="Плохой ответ"></button>
-          <button id="del-msg" type="button" data-ic="trash" data-tip="Удалить это сообщение и ответ из окна и из контекста диалога" aria-label="Удалить сообщение"></button>
+          <button id="like" class="thumb-btn" type="button" aria-pressed="false" data-tip="Good answer: the model will answer similar questions the same way" aria-label="Good answer" data-i18n-attr="data-tip:Good answer: the model will answer similar questions the same way;aria-label:Good answer"></button>
+          <button id="dislike" class="thumb-btn" type="button" aria-pressed="false" data-tip="Bad answer: the model will remember how not to answer similar questions" aria-label="Bad answer" data-i18n-attr="data-tip:Bad answer: the model will remember how not to answer similar questions;aria-label:Bad answer"></button>
+          <button id="del-msg" type="button" data-ic="trash" data-tip="Delete this message and answer from the window and from the dialog context" aria-label="Delete message" data-i18n-attr="data-tip:Delete this message and answer from the window and from the dialog context;aria-label:Delete message"></button>
         </span>
         <span id="flash" class="muted"></span>
       </div>
@@ -141,25 +141,25 @@
     </div>
 
     <div class="card composer">
-      <div id="reply-chip" class="reply-chip hidden"><span class="reply-chip-ic" aria-hidden="true">↩</span><span id="reply-chip-text"></span><button type="button" id="reply-chip-x" aria-label="Не отвечать на это сообщение" title="Не отвечать на это сообщение">×</button></div>
+      <div id="reply-chip" class="reply-chip hidden"><span class="reply-chip-ic" aria-hidden="true">↩</span><span id="reply-chip-text"></span><button type="button" id="reply-chip-x" aria-label="Do not reply to this message" title="Do not reply to this message" data-i18n-attr="aria-label:Do not reply to this message;title:Do not reply to this message">×</button></div>
       <div id="proj-hint" class="proj-hint hidden"></div>
-      <div id="note-chips" class="note-chips" aria-label="Быстрые пометки для модели"></div>
-      <textarea id="question" rows="2" placeholder="Вставьте вопрос клиента… (скриншот можно вставить Ctrl+V)"></textarea>
+      <div id="note-chips" class="note-chips" aria-label="Quick notes for the model" data-i18n-attr="aria-label:Quick notes for the model"></div>
+      <textarea id="question" rows="2" placeholder="Paste the question… (Ctrl+V for a screenshot)" data-i18n-attr="placeholder:Paste the question… (Ctrl+V for a screenshot)"></textarea>
       <div id="thumbs" class="thumbs"></div>
       <div class="compose-bar">
         <span class="row">
-          <button type="button" class="mode-btn active" data-mode="chat">Чат</button>
+          <button type="button" class="mode-btn active" data-mode="chat" data-i18n>Chat</button>
           <button type="button" class="mode-btn" data-mode="email">Email</button>
           <span class="compose-sep" aria-hidden="true"></span>
-          <button type="button" id="attach" title="Прикрепить скриншот" aria-label="Прикрепить скриншот"></button>
+          <button type="button" id="attach" title="Attach a screenshot" aria-label="Attach a screenshot" data-i18n-attr="title:Attach a screenshot;aria-label:Attach a screenshot"></button>
           <input type="file" id="file" accept="image/*" multiple hidden>
-          <button type="button" id="web-btn" class="web-btn" aria-pressed="false" title="Поиск в интернете: модель найдёт в сети то, чего нет в базе (например, настройки телефона). Около $0.02 за ответ" aria-label="Поиск в интернете"></button>
-          <button type="button" id="think-btn" class="web-btn" aria-pressed="false" title="Размышление: модель сначала обдумает ответ. Точнее на сложных вопросах, но дольше (5-15 с) и дороже в 2-4 раза" aria-label="Размышление"></button>
-          <span id="ctx-badge" class="badge cache hidden">Контекст включён</span>
+          <button type="button" id="web-btn" class="web-btn" aria-pressed="false" title="Web search: the model will find on the web what is not in the database (for example, phone settings). About $0.02 per answer" aria-label="Web search" data-i18n-attr="title:Web search: the model will find on the web what is not in the database (for example, phone settings). About $0.02 per answer;aria-label:Web search"></button>
+          <button type="button" id="think-btn" class="web-btn" aria-pressed="false" title="Reasoning: the model thinks the answer through first. More accurate on hard questions, but slower (5-15 s) and 2-4 times more expensive" aria-label="Reasoning" data-i18n-attr="title:Reasoning: the model thinks the answer through first. More accurate on hard questions, but slower (5-15 s) and 2-4 times more expensive;aria-label:Reasoning"></button>
+          <span id="ctx-badge" class="badge cache hidden" data-i18n>Context enabled</span>
         </span>
         <span class="row">
           <span class="muted compose-hint">Ctrl/⌘ + Enter</span>
-          <button class="primary action" id="ask" title="Ответить (Ctrl/⌘ + Enter)" aria-label="Ответить"></button>
+          <button class="primary action" id="ask" title="Reply (Ctrl/⌘ + Enter)" aria-label="Reply" data-i18n-attr="title:Reply (Ctrl/⌘ + Enter);aria-label:Reply"></button>
         </span>
       </div>
     </div>
@@ -168,63 +168,63 @@
   <section id="view-ticket" class="hidden">
     <div class="card">
       <div class="row between">
-        <b>Тикет из сырого текста</b>
-        <label class="row"><span class="muted">Проект</span><select id="t-project"></select></label>
+        <b data-i18n>Ticket from raw text</b>
+        <label class="row"><span class="muted" data-i18n>Project</span><select id="t-project"></select></label>
       </div>
-      <textarea id="t-raw" class="mt" rows="6" placeholder="Опишите проблему юзера… (скриншот можно вставить Ctrl+V)"></textarea>
+      <textarea id="t-raw" class="mt" rows="6" placeholder="Describe the user's problem… (a screenshot can be pasted with Ctrl+V)" data-i18n-attr="placeholder:Describe the user's problem… (a screenshot can be pasted with Ctrl+V)"></textarea>
       <div id="t-thumbs" class="thumbs"></div>
       <div class="row between mt">
         <span class="row">
-          <button type="button" id="t-attach">Скриншот</button>
+          <button type="button" id="t-attach" data-i18n>Screenshot</button>
           <span class="muted">Ctrl/⌘ + Enter</span>
         </span>
-        <button class="primary action" id="t-go">Сгенерировать</button>
+        <button class="primary action" id="t-go" data-i18n>Generate</button>
       </div>
     </div>
     <div id="t-error" class="notice err hidden"></div>
     <div id="t-result" class="card hidden">
       <div id="t-bubble" class="user-bubble"></div>
       <div id="t-shot-block" class="hidden" style="margin-bottom:12px">
-        <div class="label">Что модель прочитала на скриншоте</div>
+        <div class="label" data-i18n>What the model read in the screenshot</div>
         <div id="t-shot-text" class="quote"></div>
       </div>
-      <div class="label">Название</div>
+      <div class="label" data-i18n>Title</div>
       <div id="t-title" class="answer"></div>
-      <div class="label mt">Описание</div>
+      <div class="label mt" data-i18n>Description</div>
       <div id="t-desc" class="answer"></div>
       <div class="row mt">
-        <button id="t-copy-title">Копировать название</button>
-        <button id="t-copy-desc">Копировать описание</button>
-        <button id="t-copy-all">Копировать всё</button>
+        <button id="t-copy-title" data-i18n>Copy title</button>
+        <button id="t-copy-desc" data-i18n>Copy description</button>
+        <button id="t-copy-all" data-i18n>Copy all</button>
         <span id="t-meta" class="muted"></span>
       </div>
     </div>
   </section>
 
-  <!-- ===== Экран «Тренировка» ===== -->
+  <!-- ===== "Training" screen ===== -->
   <section id="view-training" class="hidden">
     <div id="tr-pane" class="tu-pane">
       <div class="trx-layout">
         <aside class="trx-side">
-          <button type="button" class="primary trx-new" id="tr-new" data-ic="plus">Новая тренировка</button>
+          <button type="button" class="primary trx-new" id="tr-new" data-ic="plus" data-i18n>New training</button>
           <div class="trx-side-list" id="tr-chats"></div>
-          <button type="button" class="trx-clear" id="tr-clear" data-ic="trash">Очистить все</button>
+          <button type="button" class="trx-clear" id="tr-clear" data-ic="trash" data-i18n>Clear all</button>
         </aside>
         <div class="trx-main">
           <div id="tr-scroll" class="trx-scroll">
             <div class="trx-panel" id="tr-setup">
               <div class="trx-top">
-                <div><div class="trx-title">Новая тренировка</div><div class="trx-sub">Модель пишет вопросы так, как их задают клиенты выбранных проектов. ИИ отвечает, судья проверяет ответ по правилам и базе знаний. Вы можете сами задать вопрос как клиент или написать правку к ответу. В историю окон ничего не попадает.</div></div>
-                <div class="trx-acts"><button type="button" id="tr-audit" data-ic="checks">Проверить правила</button></div>
+                <div><div class="trx-title" data-i18n>New training</div><div class="trx-sub" data-i18n>The model writes questions the way customers of the selected projects ask them. The AI answers, and a judge checks the answer against the rules and the knowledge base. You can ask a question yourself as a customer or write a correction to the answer. Nothing goes into the window history.</div></div>
+                <div class="trx-acts"><button type="button" id="tr-audit" data-ic="checks" data-i18n>Check rules</button></div>
               </div>
-              <div class="trx-label">Проекты <span class="muted">выберите один или несколько</span></div>
+              <div class="trx-label"><span data-i18n>Projects</span> <span class="muted" data-i18n>choose one or more</span></div>
               <div id="tr-projects" class="trx-projects"></div>
               <div class="trx-row">
-                <div class="trx-field"><span class="trx-label">Вопросов на проект</span>
+                <div class="trx-field"><span class="trx-label" data-i18n>Questions per project</span>
                   <div class="trx-seg" id="tr-n"><button type="button" data-v="1">1</button><button type="button" data-v="2" class="on">2</button><button type="button" data-v="3">3</button><button type="button" data-v="5">5</button></div></div>
-                <div class="trx-field trx-grow"><span class="trx-label">Что проверить <span class="muted">необязательно</span></span>
-                  <input id="tr-focus" type="text" maxlength="300" placeholder="Например: клиент без смартфона или жалоба на качество"></div>
-                <button class="primary action trx-go" id="tr-go" data-ic="play">Начать</button>
+                <div class="trx-field trx-grow"><span class="trx-label"><span data-i18n>What to check</span> <span class="muted" data-i18n>optional</span></span>
+                  <input id="tr-focus" type="text" maxlength="300" placeholder="For example: a customer without a smartphone or a quality complaint" data-i18n-attr="placeholder:For example: a customer without a smartphone or a quality complaint"></div>
+                <button class="primary action trx-go" id="tr-go" data-ic="play" data-i18n>Start</button>
               </div>
             </div>
             <div id="tr-head" class="trx-chathead hidden"></div>
@@ -234,14 +234,14 @@
           <div class="trx-composer hidden" id="tr-composer">
             <div class="trx-status" id="tr-status"></div>
             <div class="trx-crow">
-              <div class="trx-seg" id="tr-kind"><button type="button" data-v="ask" class="on">Вопрос клиента</button><button type="button" data-v="correct">Правка к ответу</button></div>
-              <select id="tr-proj" aria-label="Проект"></select>
+              <div class="trx-seg" id="tr-kind"><button type="button" data-v="ask" class="on" data-i18n>Customer question</button><button type="button" data-v="correct" data-i18n>Answer correction</button></div>
+              <select id="tr-proj" aria-label="Project" data-i18n-attr="aria-label:Project"></select>
             </div>
             <div class="trx-crow">
-              <textarea id="tr-input" rows="2" maxlength="1500" placeholder="Напишите вопрос так, как его написал бы клиент"></textarea>
+              <textarea id="tr-input" rows="2" maxlength="1500" placeholder="Write the question the way a customer would write it" data-i18n-attr="placeholder:Write the question the way a customer would write it"></textarea>
               <div class="trx-cbtns">
-                <button type="button" class="primary" id="tr-send" data-ic="send">Отправить</button>
-                <button type="button" id="tr-next" data-ic="sparkles">Вопрос от модели</button>
+                <button type="button" class="primary" id="tr-send" data-ic="send" data-i18n>Send</button>
+                <button type="button" id="tr-next" data-ic="sparkles" data-i18n>Question from the model</button>
               </div>
             </div>
           </div>
@@ -255,17 +255,17 @@
     <div id="as-pane" class="tu-pane">
       <div id="as-bar" class="win-bar">
         <div id="as-chats" class="win-tabs" role="tablist"></div>
-        <button type="button" id="as-clear" title="Стереть переписку открытого чата">Очистить чат</button>
+        <button type="button" id="as-clear" title="Erase the conversation of the open chat" data-i18n-attr="title:Erase the conversation of the open chat" data-i18n>Clear chat</button>
       </div>
       <div id="as-list" class="tu-list as-list"></div>
       <div class="card tu-box">
-        <textarea id="as-input" rows="1" placeholder="Спросите что угодно: код, текст клиенту, идея, разбор ошибки…"></textarea>
+        <textarea id="as-input" rows="1" placeholder="Ask anything: code, a message to a customer, an idea, an error analysis…" data-i18n-attr="placeholder:Ask anything: code, a message to a customer, an idea, an error analysis…"></textarea>
         <div id="as-thumbs" class="thumbs"></div>
         <div class="compose-bar">
-          <span class="row"><button type="button" id="as-attach">Фото</button></span>
+          <span class="row"><button type="button" id="as-attach" data-i18n>Photo</button></span>
           <span class="row">
-            <span class="muted compose-hint" title="Скриншот: Ctrl+V или перетащить в окно. «Запомни: …» допишет строку в память ассистента без запроса к модели.">Enter: отправить · Shift+Enter: новая строка</span>
-            <button class="primary action" id="as-go">Отправить</button>
+            <span class="muted compose-hint" title="Screenshot: Ctrl+V or drag into the window. “Remember: …” appends a line to the assistant's memory without a model request." data-i18n-attr="title:Screenshot: Ctrl+V or drag into the window. “Remember: …” appends a line to the assistant's memory without a model request." data-i18n>Enter: send · Shift+Enter: new line</span>
+            <button class="primary action" id="as-go" data-i18n>Send</button>
           </span>
         </div>
         <div id="as-meta" class="muted as-meta"></div>
@@ -273,18 +273,18 @@
     </div>
   </section>
 
-  <!-- ===== Экран «Кэш» ===== -->
+  <!-- ===== "Cache" screen ===== -->
   <section id="view-cache" class="hidden">
     <div class="card">
       <div class="row">
-        <select id="c-group"><option value="">Все группы</option></select>
+        <select id="c-group"><option value="" data-i18n>All groups</option></select>
         <select id="c-mode">
-          <option value="">Чат и email</option>
-          <option value="chat">Чат</option>
+          <option value="" data-i18n>Chat and email</option>
+          <option value="chat" data-i18n>Chat</option>
           <option value="email">Email</option>
         </select>
-        <input type="search" id="c-search" placeholder="Поиск по вопросу и ответу" style="flex:1; min-width:180px">
-        <button class="danger" id="c-clear">Очистить группу</button>
+        <input type="search" id="c-search" placeholder="Search by question and answer" style="flex:1; min-width:180px" data-i18n-attr="placeholder:Search by question and answer">
+        <button class="danger" id="c-clear" data-i18n>Clear group</button>
       </div>
       <div class="muted mt" id="c-count"></div>
     </div>
@@ -292,16 +292,16 @@
   </section>
 </main>
 
-<div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Настройки">
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Settings" data-i18n-attr="aria-label:Settings">
   <div class="modal-box">
     <aside class="modal-nav">
-      <div class="modal-title">Настройки</div>
+      <div class="modal-title" data-i18n>Settings</div>
       <div id="m-nav"></div>
-      <a class="made-by m-made-by" href="https://github.com/1kdev" target="_blank" rel="noopener" title="Автор проекта: github.com/1kdev">by 1kdev</a>
-      <div id="m-ver" class="m-ver" title="Версия установленной программы. Подробности: Настройки → Обновление"></div>
+      <a class="made-by m-made-by" href="https://github.com/1kdev" target="_blank" rel="noopener" title="Project author: github.com/1kdev" data-i18n-attr="title:Project author: github.com/1kdev">by 1kdev</a>
+      <div id="m-ver" class="m-ver" title="Installed program version. Details: Settings → Update" data-i18n-attr="title:Installed program version. Details: Settings → Update"></div>
     </aside>
     <div class="modal-body">
-      <button class="modal-close" id="m-close" type="button" aria-label="Закрыть">✕</button>
+      <button class="modal-close" id="m-close" type="button" aria-label="Close" data-i18n-attr="aria-label:Close">✕</button>
       <div class="m-scroll" id="m-scroll">
 
       <section class="pane" id="pane-connect"><div id="form-connect"></div></section>
@@ -316,90 +316,90 @@
       <section class="pane hidden" id="pane-quality"><div id="qa-body"></div></section>
       <section class="pane hidden" id="pane-account"></section>
       <section class="pane hidden" id="pane-backup"><div id="form-backup"></div><div id="bk-body"></div></section>
-      <section class="pane hidden" id="pane-update"><h2 class="pane-title">Обновление</h2><div id="up-body"></div></section>
+      <section class="pane hidden" id="pane-update"><h2 class="pane-title" data-i18n>Update</h2><div id="up-body"></div></section>
 
       <section class="pane hidden" id="pane-look">
-        <h2 class="pane-title">Оформление</h2>
-        <div class="muted" style="margin-bottom:12px">Всё применяется и сохраняется сразу. Цвета и стиль независимы друг от друга.</div>
+        <h2 class="pane-title" data-i18n>Appearance</h2>
+        <div class="muted" style="margin-bottom:12px" data-i18n>Everything is applied and saved immediately. Colors and style are independent of each other.</div>
         <div class="set-list">
-          <div class="set-row"><div class="set-label">Цвета</div><div id="palette-table" class="pal-wrap"></div></div>
-          <div class="set-row"><div class="set-label">Стиль</div><div class="seg" id="opt-style"></div></div>
-          <div class="set-row"><div class="set-label">Окно чата</div><div class="seg" id="opt-chat"></div></div>
-          <div class="set-row"><div class="set-label">Шрифт</div><div class="seg" id="opt-font"></div></div>
-          <div class="set-row"><div class="set-label">Плотность</div><div class="seg" id="opt-density"></div></div>
-          <div class="set-row"><div class="set-label">Скругления</div><div class="seg" id="opt-radius"></div></div>
-          <div class="set-row"><div class="set-label">Ширина контента</div><div class="seg" id="opt-width"></div></div>
+          <div class="set-row"><div class="set-label" data-i18n>Colors</div><div id="palette-table" class="pal-wrap"></div></div>
+          <div class="set-row"><div class="set-label" data-i18n>Style</div><div class="seg" id="opt-style"></div></div>
+          <div class="set-row"><div class="set-label" data-i18n>Chat window</div><div class="seg" id="opt-chat"></div></div>
+          <div class="set-row"><div class="set-label" data-i18n>Font</div><div class="seg" id="opt-font"></div></div>
+          <div class="set-row"><div class="set-label" data-i18n>Density</div><div class="seg" id="opt-density"></div></div>
+          <div class="set-row"><div class="set-label" data-i18n>Corner radius</div><div class="seg" id="opt-radius"></div></div>
+          <div class="set-row"><div class="set-label" data-i18n>Content width</div><div class="seg" id="opt-width"></div></div>
         </div>
       </section>
 
       <section class="pane hidden" id="pane-texts">
-        <h2 class="pane-title">Тексты: роль, правила, шаблоны, примеры</h2>
+        <h2 class="pane-title" data-i18n>Texts: role, rules, templates, examples</h2>
         <div id="f-liked" class="muted" style="margin:-4px 0 12px"></div>
         <div class="files-layout">
           <div id="f-list" class="f-list"></div>
           <div>
-            <div class="row between"><b id="f-title"></b><span class="row"><span id="f-note" class="muted"></span><button class="primary" id="f-save">Сохранить текст</button></span></div>
+            <div class="row between"><b id="f-title"></b><span class="row"><span id="f-note" class="muted"></span><button class="primary" id="f-save" data-i18n>Save text</button></span></div>
             <textarea id="f-text" class="mt" rows="18" spellcheck="false"></textarea>
-            <div class="muted mt">Изменения действуют со следующего запроса. Текст внутри &lt;!-- --&gt; в модель не отправляется.</div>
+            <div class="muted mt" data-i18n>Changes take effect from the next request. Text inside &lt;!-- --&gt; is not sent to the model.</div>
           </div>
         </div>
       </section>
 
       <section class="pane hidden" id="pane-code">
-        <h2 class="pane-title">Файлы проекта</h2>
-        <div class="muted" style="margin-bottom:12px">Код и тексты сайта на сервере. Смотреть можно сразу. Сохранять — после подтверждения паролем и кодом 2FA, на 15 минут. Ключи (.env), базы и резервные копии здесь не видны; файлы входа (auth/) и рабочие данные (data/) только для просмотра. Перед каждым сохранением делается копия прежней версии, об изменении приходит сообщение в Telegram.</div>
+        <h2 class="pane-title" data-i18n>Project files</h2>
+        <div class="muted" style="margin-bottom:12px" data-i18n>The site's code and texts on the server. You can view them right away. Saving requires confirming with your password and a 2FA code, for 15 minutes. Keys (.env), databases and backups are not visible here, and login files (auth/) and working data (data/) are view-only. A copy of the previous version is made before every save, and a Telegram message is sent about the change.</div>
         <div class="cd-bar">
-          <span id="cd-lock" class="chip off">Только просмотр</span>
-          <button id="cd-unlock" type="button">Разрешить правку</button>
-          <button id="cd-relock" type="button" class="hidden">Запретить правку</button>
+          <span id="cd-lock" class="chip off" data-i18n>View only</span>
+          <button id="cd-unlock" type="button" data-i18n>Allow editing</button>
+          <button id="cd-relock" type="button" class="hidden" data-i18n>Disallow editing</button>
         </div>
         <div id="cd-auth" class="cd-auth hidden">
-          <input type="password" id="cd-pass" placeholder="Текущий пароль" autocomplete="current-password">
-          <input type="text" id="cd-code" placeholder="Код 2FA" inputmode="numeric" autocomplete="one-time-code">
-          <button class="primary" id="cd-auth-go" type="button">Подтвердить</button>
+          <input type="password" id="cd-pass" placeholder="Current password" autocomplete="current-password" data-i18n-attr="placeholder:Current password">
+          <input type="text" id="cd-code" placeholder="2FA code" inputmode="numeric" autocomplete="one-time-code" data-i18n-attr="placeholder:2FA code">
+          <button class="primary" id="cd-auth-go" type="button" data-i18n>Confirm</button>
         </div>
         <div class="files-layout cd-layout">
           <div class="cd-side">
-            <input type="search" id="cd-filter" placeholder="Найти файл">
+            <input type="search" id="cd-filter" placeholder="Find a file" data-i18n-attr="placeholder:Find a file">
             <div id="cd-tree" class="f-list cd-tree"></div>
           </div>
           <div class="cd-main">
-            <div class="row between cd-head"><b id="cd-title" class="cd-title">Выберите файл</b><span class="row"><span id="cd-note" class="muted"></span><button class="primary" id="cd-save" type="button" disabled>Сохранить</button></span></div>
+            <div class="row between cd-head"><b id="cd-title" class="cd-title" data-i18n>Choose a file</b><span class="row"><span id="cd-note" class="muted"></span><button class="primary" id="cd-save" type="button" disabled data-i18n>Save</button></span></div>
             <textarea id="cd-text" class="mt cd-text" rows="24" spellcheck="false" readonly></textarea>
-            <div class="row mt cd-foot"><span id="cd-hint" class="muted"></span><button id="cd-restart" type="button" class="hidden">Перезапустить сайт</button></div>
+            <div class="row mt cd-foot"><span id="cd-hint" class="muted"></span><button id="cd-restart" type="button" class="hidden" data-i18n>Restart the site</button></div>
           </div>
         </div>
       </section>
 
       <section class="pane hidden" id="pane-stats">
-        <h2 class="pane-title">Статистика</h2>
+        <h2 class="pane-title" data-i18n>Statistics</h2>
         <div class="stats">
-          <div class="stat"><span>Токены всего</span><b id="st-total">0</b></div>
-          <div class="stat"><span>Расход</span><b id="st-cost">$0.0000</b></div>
-          <div class="stat"><span>Млн пройдено</span><b id="st-done">0</b></div>
-          <div class="stat"><span>Лимит</span><b id="st-limit">нет</b></div>
+          <div class="stat"><span data-i18n>Total tokens</span><b id="st-total">0</b></div>
+          <div class="stat"><span data-i18n>Spend</span><b id="st-cost">$0.0000</b></div>
+          <div class="stat"><span data-i18n>Millions passed</span><b id="st-done">0</b></div>
+          <div class="stat"><span data-i18n>Limit</span><b id="st-limit" data-i18n>none</b></div>
         </div>
         <div class="stat-bar"><div id="st-bar"></div></div>
-        <div class="muted mt" id="st-million">0 из 1 000 000</div>
+        <div class="muted mt" id="st-million" data-i18n>0 of 1,000,000</div>
 
         <div class="row between" style="margin-top:22px">
-          <b>Расход в OpenRouter (по ключу)</b>
-          <button id="or-refresh" type="button">Обновить</button>
+          <b data-i18n>OpenRouter spend (by key)</b>
+          <button id="or-refresh" type="button" data-i18n>Refresh</button>
         </div>
         <div class="stats mt" id="or-cards"></div>
         <div class="muted mt" id="or-note"></div>
 
         <div class="row" style="gap:4px;margin-top:22px">
-          <button class="tab active" data-csrc="local">Сервер (мои запросы)</button><button class="tab" data-csrc="or">OpenRouter (30 дней)</button>
+          <button class="tab active" data-csrc="local" data-i18n>Server (my requests)</button><button class="tab" data-csrc="or" data-i18n>OpenRouter (30 days)</button>
         </div>
         <div class="row between mt">
-          <div class="row" style="gap:4px" id="cm-box"><button class="tab active" data-cm="day">По дням</button><button class="tab" data-cm="req">По запросам</button></div>
-          <div class="row" style="gap:4px"><button class="tab active" data-cmetric="cost">$</button><button class="tab" data-cmetric="tokens">Токены</button></div>
+          <div class="row" style="gap:4px" id="cm-box"><button class="tab active" data-cm="day" data-i18n>By day</button><button class="tab" data-cm="req" data-i18n>By request</button></div>
+          <div class="row" style="gap:4px"><button class="tab active" data-cmetric="cost">$</button><button class="tab" data-cmetric="tokens" data-i18n>Tokens</button></div>
         </div>
         <div id="chart" class="mt"></div>
         <div class="row between mt">
         <div class="row" style="gap:4px" id="zoom-presets"></div>
-        <button id="zoom-reset" type="button">Сбросить</button>
+        <button id="zoom-reset" type="button" data-i18n>Reset</button>
       </div>
       <div class="range2 mt">
         <div class="range2-track"><div id="rg-fill"></div></div>
@@ -409,93 +409,97 @@
       <div class="muted" id="rg-label"></div>
         <div class="muted mt" id="chart-note"></div>
         <div class="row mt">
-          <button id="ch-clear">Очистить историю графика</button>
-          <button class="danger" id="s-reset">Обнулить счётчик</button>
+          <button id="ch-clear" data-i18n>Clear chart history</button>
+          <button class="danger" id="s-reset" data-i18n>Reset counter</button>
         </div>
-        <div class="muted mt">Счётчик (токены, $) хранится на сервере в usage.json, история для графика в usage_history.jsonl: оба файла переживают перезапуск. «Обнулить счётчик» сбрасывает только счётчик в шапке, график остаётся. Блок OpenRouter и вкладка «OpenRouter» берутся напрямую с openrouter.ai.</div>
+        <div class="muted mt" data-i18n>The counter (tokens, $) is stored on the server in usage.json, the chart history in usage_history.jsonl: both files survive a restart. “Reset counter” resets only the counter in the header, the chart stays. The OpenRouter block and the “OpenRouter” tab are taken directly from openrouter.ai.</div>
       </section>
       </div>
       <div class="m-foot hidden" id="m-foot">
         <span id="m-note"></span>
-        <button type="button" id="m-reset" disabled>Отменить</button>
-        <button type="button" class="primary action" id="m-save" disabled data-ic="check">Сохранить</button>
+        <button type="button" id="m-reset" disabled data-i18n>Revert</button>
+        <button type="button" class="primary action" id="m-save" disabled data-ic="check" data-i18n>Save</button>
       </div>
     </div>
   </div>
 </div>
 
-<!-- выбор модели: рекомендации, все модели OpenRouter, цены -->
-<div id="list-modal" class="pm hidden" role="dialog" aria-modal="true" aria-label="Список">
+<!-- model picker: recommendations, all OpenRouter models, prices -->
+<div id="list-modal" class="pm hidden" role="dialog" aria-modal="true" aria-label="List" data-i18n-attr="aria-label:List">
   <div class="pm-box">
-    <button class="modal-close" id="lm-close" type="button" aria-label="Закрыть">✕</button>
+    <button class="modal-close" id="lm-close" type="button" aria-label="Close" data-i18n-attr="aria-label:Close">✕</button>
     <div class="pm-head"><div class="pm-title" id="lm-title"></div><div class="pm-sub" id="lm-sub"></div></div>
     <div class="pm-tools" id="lm-tools"></div>
     <div class="pm-list" id="lm-list"></div>
   </div>
 </div>
 
-<div id="pick-modal" class="pm hidden" role="dialog" aria-modal="true" aria-label="Выбор модели">
+<div id="pick-modal" class="pm hidden" role="dialog" aria-modal="true" aria-label="Model selection" data-i18n-attr="aria-label:Model selection">
   <div class="pm-box">
-    <button class="modal-close" id="pm-close" type="button" aria-label="Закрыть">✕</button>
-    <div class="pm-head"><div class="pm-title" id="pm-title">Выбор модели</div><div class="pm-sub" id="pm-sub"></div></div>
+    <button class="modal-close" id="pm-close" type="button" aria-label="Close" data-i18n-attr="aria-label:Close">✕</button>
+    <div class="pm-head"><div class="pm-title" id="pm-title" data-i18n>Model selection</div><div class="pm-sub" id="pm-sub"></div></div>
     <div class="pm-tools">
-      <div class="pm-tabs" id="pm-tabs"><button type="button" data-pm="rec" class="active" data-ic="star">Рекомендуем</button><button type="button" data-pm="all" data-ic="layers">Все модели</button></div>
-      <input type="search" id="pm-search" placeholder="Поиск: название или vendor/model" autocomplete="off">
-      <label class="pm-check" id="pm-vis-wrap"><input type="checkbox" id="pm-vis"> только с картинками</label>
-      <label class="row" style="gap:6px"><span class="muted">Сортировка</span>
-        <select id="pm-sort"><option value="price">Дешевле</option><option value="new">Новее</option><option value="name">По названию</option></select></label>
+      <div class="pm-tabs" id="pm-tabs"><button type="button" data-pm="rec" class="active" data-ic="star" data-i18n>Recommended</button><button type="button" data-pm="all" data-ic="layers" data-i18n>All models</button></div>
+      <input type="search" id="pm-search" placeholder="Search: name or vendor/model" autocomplete="off" data-i18n-attr="placeholder:Search: name or vendor/model">
+      <label class="pm-check" id="pm-vis-wrap"><input type="checkbox" id="pm-vis"> <span data-i18n>images only</span></label>
+      <label class="row" style="gap:6px"><span class="muted" data-i18n>Sort by</span>
+        <select id="pm-sort"><option value="price" data-i18n>Cheaper</option><option value="new" data-i18n>Newer</option><option value="name" data-i18n>By name</option></select></label>
     </div>
     <div class="pm-list" id="pm-list"></div>
-    <div class="pm-foot"><span class="muted" id="pm-meta"></span><button type="button" id="pm-refresh" data-ic="refresh">Обновить список</button></div>
+    <div class="pm-foot"><span class="muted" id="pm-meta"></span><button type="button" id="pm-refresh" data-ic="refresh" data-i18n>Refresh list</button></div>
   </div>
 </div>
 
-<!-- выбор провайдера основной модели -->
-<div id="prov-modal" class="pm hidden" role="dialog" aria-modal="true" aria-label="Выбор провайдера">
+<!-- provider picker for the main model -->
+<div id="prov-modal" class="pm hidden" role="dialog" aria-modal="true" aria-label="Provider selection" data-i18n-attr="aria-label:Provider selection">
   <div class="pm-box">
-    <button class="modal-close" id="prov-close" type="button" aria-label="Закрыть">✕</button>
-    <div class="pm-head"><div class="pm-title">Провайдер</div><div class="pm-sub" id="prov-sub"></div></div>
+    <button class="modal-close" id="prov-close" type="button" aria-label="Close" data-i18n-attr="aria-label:Close">✕</button>
+    <div class="pm-head"><div class="pm-title" data-i18n>Provider</div><div class="pm-sub" id="prov-sub"></div></div>
     <div class="pm-list" id="prov-list"></div>
-    <div class="pm-foot"><span class="muted">Если выбранный провайдер недоступен, OpenRouter подставит другого. Постоянный провайдер лучше для кэша запроса.</span></div>
+    <div class="pm-foot"><span class="muted" data-i18n>If the selected provider is unavailable, OpenRouter will substitute another one. A fixed provider is better for the request cache.</span></div>
   </div>
 </div>
 
-<!-- оценка ответа -->
-<div id="fb-modal" class="pm hidden" role="dialog" aria-modal="true" aria-label="Что не так с ответом">
+<!-- answer rating -->
+<div id="fb-modal" class="pm hidden" role="dialog" aria-modal="true" aria-label="What is wrong with the answer" data-i18n-attr="aria-label:What is wrong with the answer">
   <div class="pm-box fb-box">
-    <button class="modal-close" id="fb-close" type="button" aria-label="Закрыть">✕</button>
-    <div class="pm-head"><div class="pm-title">Что не так с ответом?</div><div class="pm-sub" id="fb-sub"></div></div>
+    <button class="modal-close" id="fb-close" type="button" aria-label="Close" data-i18n-attr="aria-label:Close">✕</button>
+    <div class="pm-head"><div class="pm-title" data-i18n>What is wrong with the answer?</div><div class="pm-sub" id="fb-sub"></div></div>
     <div class="fb-body">
-      <div class="fb-reasons" id="fb-reasons" role="group" aria-label="Причины"></div>
-      <textarea id="fb-comment" rows="3" placeholder="Как правильно (необязательно). Например: rebates — это реферальные начисления, они приходят за 2-14 рабочих дней."></textarea>
-      <div class="fb-hint">Дизлайк уже сохранён. Причины помогут модели не повторять ошибку в похожих вопросах. Если напишете, как правильно, из этого получится правило.</div>
+      <div class="fb-reasons" id="fb-reasons" role="group" aria-label="Reasons" data-i18n-attr="aria-label:Reasons"></div>
+      <textarea id="fb-comment" rows="3" placeholder="What is correct (optional). For example: rebates are referral payouts, they arrive within 2-14 business days." data-i18n-attr="placeholder:What is correct (optional). For example: rebates are referral payouts, they arrive within 2-14 business days."></textarea>
+      <div class="fb-hint" data-i18n>The dislike is already saved. The reasons will help the model not to repeat the mistake on similar questions. If you write what is correct, it will become a rule.</div>
       <div id="fb-result" class="hidden"></div>
     </div>
-    <div class="pm-foot"><span class="muted"></span><button id="fb-cancel" type="button">Пропустить</button><button id="fb-send" class="primary action" type="button" data-ic="send" disabled>Отправить</button></div>
+    <div class="pm-foot"><span class="muted"></span><button id="fb-cancel" type="button" data-i18n>Skip</button><button id="fb-send" class="primary action" type="button" data-ic="send" disabled data-i18n>Send</button></div>
   </div>
 </div>
 
-<div id="fix-modal" class="pm hidden" role="dialog" aria-modal="true" aria-label="Поправить ответ">
+<div id="fix-modal" class="pm hidden" role="dialog" aria-modal="true" aria-label="Fix the answer" data-i18n-attr="aria-label:Fix the answer">
   <div class="pm-box fb-box">
-    <button class="modal-close" id="fix-close" type="button" aria-label="Закрыть">✕</button>
-    <div class="pm-head"><div class="pm-title">Поправить ответ</div><div class="pm-sub">Напишите, что изменить. ИИ перепишет ответ с учётом поправки, остальное оставит как было. Можно по-русски: ответ останется на языке клиента.</div></div>
+    <button class="modal-close" id="fix-close" type="button" aria-label="Close" data-i18n-attr="aria-label:Close">✕</button>
+    <div class="pm-head"><div class="pm-title" data-i18n>Fix the answer</div><div class="pm-sub" data-i18n>Write what to change. The AI will rewrite the answer taking the correction into account and leave the rest as it was. You can write in Russian: the answer stays in the customer's language.</div></div>
     <div class="fb-body">
-      <textarea id="fix-text" rows="4" placeholder="Например: не предлагай переустановку, проблема в роутере. Добавь, что Plus можно отменить в любой момент."></textarea>
-      <label class="fix-rule"><input type="checkbox" id="fix-rule"> Запомнить как правило для следующих ответов</label>
+      <textarea id="fix-text" rows="4" placeholder="For example: do not suggest reinstalling, the problem is the router. Add that Plus can be cancelled at any time." data-i18n-attr="placeholder:For example: do not suggest reinstalling, the problem is the router. Add that Plus can be cancelled at any time."></textarea>
+      <label class="fix-rule"><input type="checkbox" id="fix-rule"> <span data-i18n>Remember as a rule for following answers</span></label>
       <div id="fix-err" class="fb-res warn hidden"></div>
     </div>
-    <div class="pm-foot"><span class="muted">Ctrl/⌘ + Enter</span><button id="fix-cancel" type="button">Отмена</button><button id="fix-send" class="primary action" type="button" data-ic="sparkles">Переписать</button></div>
+    <div class="pm-foot"><span class="muted">Ctrl/⌘ + Enter</span><button id="fix-cancel" type="button" data-i18n>Cancel</button><button id="fix-send" class="primary action" type="button" data-ic="sparkles" data-i18n>Rewrite</button></div>
   </div>
 </div>
 
 <div id="toasts" aria-live="polite"></div>
-<div id="notif-panel" class="notif-panel hidden" role="dialog" aria-label="Центр уведомлений">
-  <div class="notif-head"><b>Уведомления</b><button type="button" id="notif-clear">Очистить</button></div>
+<div id="notif-panel" class="notif-panel hidden" role="dialog" aria-label="Notification center" data-i18n-attr="aria-label:Notification center">
+  <div class="notif-head"><b data-i18n>Notifications</b><button type="button" id="notif-clear" data-i18n>Clear</button></div>
   <div id="notif-list" class="notif-list"></div>
 </div>
 
-<div id="dropzone" class="dropzone hidden">Отпустите, чтобы прикрепить скриншот</div>
+<div id="dropzone" class="dropzone hidden" data-i18n>Release to attach the screenshot</div>
 
+<script src="/static/common/i18n.js?v={{ ver }}"></script>
+<!-- ru.app.js is loaded after ru.pages.js on purpose: where both define a key ("Copy"), the app wording wins -->
+<script src="/static/common/i18n/ru.pages.js?v={{ ver }}"></script>
+<script src="/static/common/i18n/ru.app.js?v={{ ver }}"></script>
 <script src="/static/common/keyboard.js?v={{ ver }}" defer></script>
 <script src="/static/common/passkey.js?v={{ ver }}" defer></script>
 <script src="/static/app/app.js?v={{ ver }}"></script>

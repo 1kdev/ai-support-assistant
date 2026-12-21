@@ -1,4 +1,4 @@
-"""Логика бота: экраны и действия. Всё считает сайт: бот вызывает те же /api/..., что и браузер."""
+"""Bot logic: screens and actions. The site does all the work: the bot calls the same /api/... as the browser."""
 import base64
 import html
 import json
@@ -11,25 +11,25 @@ import httpx
 
 import config
 from support import projects
-from .core import log, PAGE, MODE_NAMES, SETTING_NAMES, _lock, _pending, _images, status, rt
+from .core import bot_tr, log, PAGE, MODE_NAMES, SETTING_NAMES, _lock, _pending, _images, status, rt
 from .tg_api import kb, send, edit, typing
 from .state import _save, _chat, new_card, get_card
 
 
 def call(method, path, body=None, query=None):
-    """Возвращает (данные, None) или (None, текст ошибки)."""
-    # Внутренний вызов без сети. Метка aichat.internal ставится только здесь, в окружении WSGI:
-    # из HTTP-запроса её подделать нельзя (заголовки попадают в окружение как HTTP_*).
+    """Returns (data, None) or (None, error text)."""
+    # An internal call without the network. The aichat.internal mark is set only here, in the WSGI environment:
+    # it cannot be forged from an HTTP request (headers end up in the environment as HTTP_*).
     try:
         with rt.app.test_client() as client:
             r = client.open(path, method=method, json=body, query_string=query, environ_base={"aichat.internal": "telegram"})
     except Exception as e:
-        log.exception("сбой внутреннего вызова %s %s", method, path)
-        return None, f"сбой на сервере ({type(e).__name__})"
+        log.exception("internal call failed %s %s", method, path)
+        return None, bot_tr("server failure ({err})", err=type(e).__name__)
     data = r.get_json(silent=True) or {}
     if r.status_code >= 400:
         log.warning("%s %s -> %s %s", method, path, r.status_code, str(data.get("error", ""))[:160])
-        return None, data.get("error") or f"Ошибка {r.status_code}"
+        return None, data.get("error") or bot_tr("Error {code}", code=r.status_code)
     return data, None
 
 
@@ -39,23 +39,23 @@ def fmt(n):
 
 def menu_view(chat_id):
     chat = _chat(chat_id)
-    lines = ["<b>Помощник оператора</b>",
-             f"Режим: <b>{MODE_NAMES[chat['mode']]}</b>",
-             f"Проект: <b>{html.escape(chat['project'])}</b>",
+    lines = [bot_tr("<b>Operator assistant</b>"),
+             bot_tr("Mode: <b>{mode}</b>", mode=MODE_NAMES[chat['mode']]),
+             bot_tr("Project: <b>{project}</b>", project=html.escape(chat['project'])),
              "",
-             "Пришлите вопрос клиента обычным сообщением (можно со скриншотом), я отвечу."]
+             bot_tr("Send the client's question as a regular message (a screenshot is fine too), I will answer.")]
     status, _ = call("GET", "/api/status")
     if status:
         if not status["api_ready"]:
-            lines.append("\n⚠️ Не задан ключ OpenRouter. Впишите его на сайте в «Настройках».")
+            lines.append(bot_tr("\n⚠️ OpenRouter key is not set. Enter it on the website in \"Settings\"."))
         if status["empty_files"]:
-            lines.append("\n⚠️ Пустые тексты: " + html.escape(", ".join(status["empty_files"])))
+            lines.append(bot_tr("\n⚠️ Empty texts: ") + html.escape(", ".join(status["empty_files"])))
     mark = lambda m: ("✅ " if chat["mode"] == m else "") + MODE_NAMES[m]
     markup = kb(
         [(mark("chat"), "m:chat"), (mark("email"), "m:email")],
-        [(f"📁 Проект: {chat['project']}", "pl")],
-        [("🎫 Тикет", "t"), ("🗂 Кэш", "k")],
-        [("📊 Токены", "u"), ("⚙️ Настройки", "st")],
+        [(bot_tr("📁 Project: {project}", project=chat['project']), "pl")],
+        [(bot_tr("🎫 Ticket"), "t"), (bot_tr("🗂 Cache"), "k")],
+        [(bot_tr("📊 Tokens"), "u"), (bot_tr("⚙️ Settings"), "st")],
     )
     return "\n".join(lines), markup
 
@@ -65,17 +65,17 @@ def projects_view(chat_id):
     names = list(projects.PROJECTS)
     buttons = [(("✅ " if n == chat["project"] else "") + n, f"p:{i}") for i, n in enumerate(names)]
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
-    rows.append([("⬅️ Меню", "menu")])
-    return "Выберите проект. Выбор запоминается.", kb(*rows)
+    rows.append([(bot_tr("⬅️ Menu"), "menu")])
+    return bot_tr("Choose a project. The choice is remembered."), kb(*rows)
 
 
 def answer_keyboard(card_id, card):
     if card.get("unknown") and not card.get("answer"):
-        return kb([("✏️ Вписать ответ", f"e:{card_id}")])
-    rows = [[("📋 Копировать", f"c:{card_id}"), ("✏️ Править", f"e:{card_id}")],
-            [("💾 Сохранить в кэш", f"s:{card_id}")]]
+        return kb([(bot_tr("✏️ Write the answer"), f"e:{card_id}")])
+    rows = [[(bot_tr("📋 Copy"), f"c:{card_id}"), (bot_tr("✏️ Edit"), f"e:{card_id}")],
+            [(bot_tr("💾 Save to cache"), f"s:{card_id}")]]
     if card["source"] == "cache":
-        rows[1].append(("🤖 Спросить модель", f"r:{card_id}"))
+        rows[1].append((bot_tr("🤖 Ask the model"), f"r:{card_id}"))
     return kb(*rows)
 
 
@@ -92,23 +92,23 @@ def ask(chat_id, question, images=None, skip_cache=False, mode=None, project=Non
         send(chat_id, "❌ " + err)
         return
     where = f"{MODE_NAMES[mode]} · {html.escape(project)}"
-    seconds = f" · {r['seconds']} с" if r.get("seconds") is not None else ""
+    seconds = bot_tr(" · {n} s", n=r['seconds']) if r.get("seconds") is not None else ""
     if r["source"] == "cache":
-        head = [f"🗂 <b>Из кэша · совпадение {r['score']}%</b>", where + seconds,
-                f"Сохранённый вопрос: <i>{html.escape(r.get('cached_question') or '')}</i>"]
+        head = [bot_tr("🗂 <b>From cache · match {score}%</b>", score=r['score']), where + seconds,
+                bot_tr("Saved question: <i>{q}</i>", q=html.escape(r.get('cached_question') or ''))]
     else:
-        title = "⚠️ <b>НЕ_ЗНАЮ</b>" if r["unknown"] else "🤖 <b>Модель</b>"
+        title = f"⚠️ <b>{config.UNKNOWN_MARK}</b>" if r["unknown"] else bot_tr("🤖 <b>Model</b>")
         t = r.get("tokens") or {}
         head = [title, where + seconds,
-                f"вход {fmt(t.get('prompt_tokens', 0))} (кэш промпта {fmt(t.get('cached_tokens', 0))})"
-                f" · выход {fmt(t.get('completion_tokens', 0))} · ${t.get('cost', 0):.5f}"]
+                bot_tr("in {inp} (prompt cache {cached}) · out {out} · ${cost}",
+                       inp=fmt(t.get('prompt_tokens', 0)), cached=fmt(t.get('cached_tokens', 0)), out=fmt(t.get('completion_tokens', 0)), cost=f"{t.get('cost', 0):.5f}")]
         if r.get("used_saved"):
-            head.append("Учтены сохранённые ответы:\n" +
+            head.append(bot_tr("Saved answers taken into account:") + "\n" +
                         "\n".join("• " + html.escape(q[:150]) for q in r["used_saved"]))
         if r.get("screenshot_text"):
-            head.append("Текст со скриншота:\n<i>" + html.escape(r["screenshot_text"][:700]) + "</i>")
+            head.append(bot_tr("Text from the screenshot:") + "\n<i>" + html.escape(r["screenshot_text"][:700]) + "</i>")
         if r["unknown"]:
-            head.append("В базе знаний ответа нет. Впишите ответ сами и сохраните в кэш.")
+            head.append(bot_tr("The knowledge base has no answer. Write the answer yourself and save it to the cache."))
     send(chat_id, "\n".join(head), html_mode=True)
 
     card = {"mode": mode, "project": project, "question": question, "source": r["source"],
@@ -117,22 +117,22 @@ def ask(chat_id, question, images=None, skip_cache=False, mode=None, project=Non
     card_id = new_card(chat_id, **card)
     if images:
         _images[card_id] = images
-    send(chat_id, card["answer"] or "Ответа нет.", answer_keyboard(card_id, card))
+    send(chat_id, card["answer"] or bot_tr("No answer."), answer_keyboard(card_id, card))
 
 
 def cache_view(chat_id):
     chat = _chat(chat_id)
     data, err = call("GET", "/api/cache", query={"group": chat["cgroup"], "mode": chat["cmode"], "q": chat["cq"]})
     if err:
-        return "❌ " + html.escape(err), kb([("⬅️ Меню", "menu")])
+        return "❌ " + html.escape(err), kb([(bot_tr("⬅️ Menu"), "menu")])
     entries = data["entries"]
     pages = max(1, -(-len(entries) // PAGE))
     page = min(chat["cpage"], pages - 1)
     chat["cpage"] = page
-    text = f"<b>Кэш ответов</b>\nЗаписей: {len(entries)} · страница {page + 1} из {pages}"
+    text = bot_tr("<b>Answer cache</b>\nEntries: {n} · page {page} of {pages}", n=len(entries), page=page + 1, pages=pages)
     if chat["cq"]:
-        text += f"\nПоиск: <i>{html.escape(chat['cq'])}</i>"
-    rows = [[(("чат" if e["mode"] == "chat" else "email") + " · " + " ".join(e["question"].split())[:40],
+        text += bot_tr("\nSearch: <i>{q}</i>", q=html.escape(chat['cq']))
+    rows = [[((bot_tr("chat") if e["mode"] == "chat" else "email") + " · " + " ".join(e["question"].split())[:40],
               f"kv:{e['id']}")] for e in entries[page * PAGE:(page + 1) * PAGE]]
     nav = []
     if page > 0:
@@ -140,12 +140,12 @@ def cache_view(chat_id):
     if page < pages - 1:
         nav.append(("▶️", f"kp:{page + 1}"))
     rows.append(nav)
-    rows.append([(f"Группа: {chat['cgroup'] or 'все'}", "kg"),
-                 (f"Режим: {MODE_NAMES.get(chat['cmode'], 'все')}", "km")])
-    rows.append([("🔎 Поиск", "ks")] + ([("✖️ Сбросить поиск", "kx")] if chat["cq"] else []))
+    rows.append([(bot_tr("Group: {group}", group=chat['cgroup'] or bot_tr("all")), "kg"),
+                 (bot_tr("Mode: {mode}", mode=MODE_NAMES.get(chat['cmode'], bot_tr("all"))), "km")])
+    rows.append([(bot_tr("🔎 Search"), "ks")] + ([(bot_tr("✖️ Reset search"), "kx")] if chat["cq"] else []))
     if chat["cgroup"]:
-        rows.append([(f"🗑 Очистить группу {chat['cgroup']}", "kc")])
-    rows.append([("⬅️ Меню", "menu")])
+        rows.append([(bot_tr("🗑 Clear group {group}", group=chat['cgroup']), "kc")])
+    rows.append([(bot_tr("⬅️ Menu"), "menu")])
     return text, kb(*rows)
 
 
@@ -160,82 +160,82 @@ def find_entry(entry_id):
 def entry_view(entry_id):
     e = find_entry(entry_id)
     if not e:
-        return "Запись не найдена (возможно, уже удалена).", kb([("⬅️ К списку", "k")])
-    mode = "чат" if e["mode"] == "chat" else "email"
+        return bot_tr("Entry not found (maybe already deleted)."), kb([(bot_tr("⬅️ To the list"), "k")])
+    mode = bot_tr("chat") if e["mode"] == "chat" else "email"
     answer = e["answer"] if len(e["answer"]) <= 2800 else e["answer"][:2800] + "…"
     text = (f"<i>{html.escape(e['group'])} · {mode} · {html.escape(e['date'])}</i>\n\n"
-            f"<b>Вопрос</b>\n{html.escape(e['question'][:800])}\n\n<b>Ответ</b>\n{html.escape(answer)}")
-    markup = kb([("📋 Копировать ответ", f"kcp:{entry_id}")],
-                [("✏️ Вопрос", f"keq:{entry_id}"), ("✏️ Ответ", f"kea:{entry_id}")],
-                [("🗑 Удалить", f"kd:{entry_id}")],
-                [("⬅️ К списку", "k")])
+            + bot_tr("<b>Question</b>\n{q}\n\n<b>Answer</b>\n{a}", q=html.escape(e['question'][:800]), a=html.escape(answer)))
+    markup = kb([(bot_tr("📋 Copy the answer"), f"kcp:{entry_id}")],
+                [(bot_tr("✏️ Question"), f"keq:{entry_id}"), (bot_tr("✏️ Answer"), f"kea:{entry_id}")],
+                [(bot_tr("🗑 Delete"), f"kd:{entry_id}")],
+                [(bot_tr("⬅️ To the list"), "k")])
     return text, markup
 
 
 def usage_view():
     status, err = call("GET", "/api/status")
     if err:
-        return "❌ " + html.escape(err), kb([("⬅️ Меню", "menu")])
+        return "❌ " + html.escape(err), kb([(bot_tr("⬅️ Menu"), "menu")])
     u = status["usage"]
-    lines = ["<b>Токены и расходы</b>",
-             f"Запросов к модели: {fmt(u['requests'])}",
-             f"Вход: {fmt(u['prompt_tokens'])} (из них кэш промпта {fmt(u['cached_tokens'])})",
-             f"Выход: {fmt(u['completion_tokens'])}",
-             f"Всего: {fmt(u['total_tokens'])}",
-             f"Списано: ${u['cost_usd']:.4f}"]
+    lines = [bot_tr("<b>Tokens and costs</b>"),
+             bot_tr("Model requests: {n}", n=fmt(u['requests'])),
+             bot_tr("Input: {n} (of which prompt cache {cached})", n=fmt(u['prompt_tokens']), cached=fmt(u['cached_tokens'])),
+             bot_tr("Output: {n}", n=fmt(u['completion_tokens'])),
+             bot_tr("Total: {n}", n=fmt(u['total_tokens'])),
+             bot_tr("Spent: ${cost}", cost=f"{u['cost_usd']:.4f}")]
     if u["limit"]:
-        lines.append(f"Лимит: {fmt(u['limit'])}" + (" · ⚠️ достигнут" if u["limit_reached"] else ""))
-    markup = kb([("🔄 Обновить", "u"), ("📈 OpenRouter", "uo")],
-                [("♻️ Обнулить счётчик", "ur")],
-                [("⬅️ Меню", "menu")])
+        lines.append(bot_tr("Limit: {n}", n=fmt(u['limit'])) + (bot_tr(" · ⚠️ reached") if u["limit_reached"] else ""))
+    markup = kb([(bot_tr("🔄 Refresh"), "u"), ("📈 OpenRouter", "uo")],
+                [(bot_tr("♻️ Reset the counter"), "ur")],
+                [(bot_tr("⬅️ Menu"), "menu")])
     return "\n".join(lines), markup
 
 
 def openrouter_view():
     d, err = call("GET", "/api/openrouter/key")
-    back = kb([("⬅️ Токены", "u")])
+    back = kb([(bot_tr("⬅️ Tokens"), "u")])
     if err:
         return "❌ " + html.escape(err), back
     money = lambda v: f"${float(v or 0):.4f}"
-    lines = ["<b>Расход по ключу OpenRouter</b>",
-             f"Сегодня: {money(d['usage_daily'])}",
-             f"Неделя: {money(d['usage_weekly'])}",
-             f"Месяц: {money(d['usage_monthly'])}",
-             f"Всего: {money(d['usage'])}"]
+    lines = [bot_tr("<b>Spending by OpenRouter key</b>"),
+             bot_tr("Today: {v}", v=money(d['usage_daily'])),
+             bot_tr("Week: {v}", v=money(d['usage_weekly'])),
+             bot_tr("Month: {v}", v=money(d['usage_monthly'])),
+             bot_tr("Total: {v}", v=money(d['usage']))]
     if d.get("limit") is not None:
-        lines.append(f"Лимит ключа: {money(d['limit'])}, осталось {money(d.get('limit_remaining'))}")
+        lines.append(bot_tr("Key limit: {limit}, remaining {left}", limit=money(d['limit']), left=money(d.get('limit_remaining'))))
     return "\n".join(lines), back
 
 
 def settings_view():
     s, err = call("GET", "/api/settings")
     if err:
-        return "❌ " + html.escape(err), kb([("⬅️ Меню", "menu")])
-    lines = ["<b>Настройки</b>"]
+        return "❌ " + html.escape(err), kb([(bot_tr("⬅️ Menu"), "menu")])
+    lines = [bot_tr("<b>Settings</b>")]
     lines += [f"{label}: <code>{html.escape(str(s[name]))}</code>" for name, label in SETTING_NAMES.items()]
-    lines.append("Ключ OpenRouter: " + ("задан" if s["api_key_set"] else "⚠️ не задан"))
-    lines.append("\nНажмите, что изменить. Ключи, тексты правил и базы знаний меняются на сайте.")
+    lines.append(bot_tr("OpenRouter key: ") + (bot_tr("set") if s["api_key_set"] else bot_tr("⚠️ not set")))
+    lines.append(bot_tr("\nTap what to change. Keys, rule texts and knowledge bases are changed on the website."))
     rows = [[("✏️ " + label.split(" (")[0].split(",")[0], f"sv:{name}")] for name, label in SETTING_NAMES.items()]
-    rows.append([("⬅️ Меню", "menu")])
+    rows.append([(bot_tr("⬅️ Menu"), "menu")])
     return "\n".join(lines), kb(*rows)
 
 
 def wait_for(chat_id, prompt, **pending):
     _pending[chat_id] = pending
-    send(chat_id, prompt + "\n\nОтмена: /cancel")
+    send(chat_id, prompt + bot_tr("\n\nCancel: /cancel"))
 
 
 def handle_pending(chat_id, pending, text, image=None):
     kind = pending["kind"]
-    if kind == "edit":                       # исправленный ответ под сообщением
+    if kind == "edit":                       # the corrected answer under a message
         card = get_card(pending["card"])
         if not card:
-            send(chat_id, "Этот ответ уже не найден. Пришлите вопрос заново.")
+            send(chat_id, bot_tr("This answer is no longer found. Send the question again."))
             return
         with _lock:
             card["answer"] = text
             _save()
-        send(chat_id, "✏️ Ответ исправлен. Чтобы он запомнился, нажмите «Сохранить в кэш».")
+        send(chat_id, bot_tr("✏️ Answer corrected. To make it stick, press \"Save to cache\"."))
         send(chat_id, text, answer_keyboard(pending["card"], card))
     elif kind == "ticket":
         chat = _chat(chat_id)
@@ -245,10 +245,10 @@ def handle_pending(chat_id, pending, text, image=None):
         if err:
             send(chat_id, "❌ " + err)
             return
-        send(chat_id, "🎫 <b>Тикет</b> (нажмите на текст, чтобы скопировать)\n\n"
-                      f"<b>Название</b>\n<code>{html.escape(r['title'])}</code>\n\n"
-                      f"<b>Описание</b>\n<code>{html.escape(r['description'])}</code>",
-             kb([("🎫 Ещё тикет", "t"), ("⬅️ Меню", "menu")]), html_mode=True)
+        send(chat_id, bot_tr("🎫 <b>Ticket</b> (tap the text to copy it)\n\n"
+                      "<b>Title</b>\n<code>{title}</code>\n\n"
+                      "<b>Description</b>\n<code>{description}</code>", title=html.escape(r['title']), description=html.escape(r['description'])),
+             kb([(bot_tr("🎫 Another ticket"), "t"), (bot_tr("⬅️ Menu"), "menu")]), html_mode=True)
     elif kind == "search":
         chat = _chat(chat_id)
         with _lock:
@@ -261,26 +261,26 @@ def handle_pending(chat_id, pending, text, image=None):
         if err:
             send(chat_id, "❌ " + err)
             return
-        send(chat_id, "Запись обновлена ✅")
+        send(chat_id, bot_tr("Entry updated ✅"))
         send(chat_id, *entry_view(pending["entry"]), html_mode=True)
     elif kind == "setting":
         value = text.replace(",", ".") if pending["name"] in ("TEMPERATURE",) else text
         _, err = call("POST", "/api/settings", {pending["name"]: value})
-        send(chat_id, ("❌ " + err) if err else "Сохранено ✅")
+        send(chat_id, ("❌ " + err) if err else bot_tr("Saved ✅"))
         send(chat_id, *settings_view(), html_mode=True)
 
 
 def save_card(card):
-    """Кнопка «Сохранить в кэш»: как на сайте. Возвращает текст для всплывающей подсказки."""
+    """The "Save to cache" button: as on the site. Returns text for the popup hint."""
     if not card.get("answer"):
-        return "Сначала впишите ответ"
+        return bot_tr("Write the answer first")
     if card["source"] == "cache" and card.get("cache_id"):
         _, err = call("PUT", f"/api/cache/{card['cache_id']}", {"answer": card["answer"]})
     else:
         question = card["question"]
-        if card.get("shot"):   # вопрос + суть скриншота, чтобы запись не срабатывала на любой похожий текст
+        if card.get("shot"):   # question + the gist of the screenshot, so the entry does not fire on any similar text
             first = " ".join(l for l in card["shot"].split("\n") if l.strip())
             question += " [screenshot: " + first[:220] + "]"
         _, err = call("POST", "/api/cache", {"mode": card["mode"], "project": card["project"],
                                               "question": question, "answer": card["answer"]})
-    return err or "Сохранено в кэш ✅"
+    return err or bot_tr("Saved to cache ✅")

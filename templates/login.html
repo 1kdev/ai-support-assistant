@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en" data-i18n-title="Sign in · AI Support">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
@@ -12,8 +12,11 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#17181b">
 <meta name="referrer" content="no-referrer">
-<title>Вход · AI Support</title>
+<title>Sign in · AI Support</title>
 <link rel="stylesheet" href="/static/auth/login.css">
+<script src="/static/common/i18n.js"></script>
+<script src="/static/common/i18n/ru.app.js"></script>
+<script src="/static/common/i18n/ru.pages.js"></script>
 <script src="/static/common/keyboard.js" defer></script>
 <script src="/static/common/passkey.js" defer></script>
 <script src="/static/auth/login.js" defer></script>
@@ -24,76 +27,77 @@
 
   {% if page == 'login' %}
   <form id="f-login" autocomplete="on">
-    <h1>Вход</h1>
-    {% if no_users %}<p class="hint">Администратор ещё не создан. На своём компьютере откройте сайт по адресу 127.0.0.1 — форма создания появится сама. На сервере используйте ссылку из терминала или команду <code>python manage.py create-admin</code>.</p>{% endif %}
-    <label>Логин<input name="username" autocomplete="username" required maxlength="32" autocapitalize="none" spellcheck="false"></label>
-    <label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
-    <button type="submit">Продолжить</button>
-    <div class="pk-or hidden" id="pk-or"><span>или</span></div>
-    <button type="button" class="ghost pk-btn hidden" id="pk-login">Войти по Face ID / Touch ID</button>
+    <h1 data-i18n>Login</h1>
+    {% if no_users %}<p class="hint"><span data-i18n>No administrator has been created yet. On your own computer, open the site at 127.0.0.1 and the creation form will appear on its own. On a server, use the link from the terminal or the command</span> <code>python manage.py create-admin</code>.</p>{% endif %}
+    <label><span data-i18n>Username</span><input name="username" autocomplete="username" required maxlength="32" autocapitalize="none" spellcheck="false"></label>
+    <label><span data-i18n>Password</span><input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+    <button type="submit" data-i18n>Continue</button>
+    <div class="pk-or hidden" id="pk-or"><span data-i18n>or</span></div>
+    <button type="button" class="ghost pk-btn hidden" id="pk-login" data-i18n>Sign in with Face ID / Touch ID</button>
   </form>
   <form id="f-code" class="hidden" autocomplete="off">
-    <h1>Код подтверждения</h1>
-    <p class="hint">Введите 6 цифр из приложения-аутентификатора или один из резервных кодов.</p>
-    <label>Код<input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="20" spellcheck="false"></label>
-    <button type="submit">Войти</button>
-    <div class="pk-or hidden" id="pk-or2"><span>или</span></div>
-    <button type="button" class="ghost pk-btn hidden" id="pk-code">Войти по Face ID / Touch ID</button>
-    <button type="button" class="link" id="back">Войти заново</button>
+    <h1 data-i18n>Verification code</h1>
+    <p class="hint" data-i18n>Enter the 6 digits from your authenticator app or one of your backup codes.</p>
+    <label><span data-i18n>Code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="20" spellcheck="false"></label>
+    <button type="submit" data-i18n>Sign in</button>
+    <div class="pk-or hidden" id="pk-or2"><span data-i18n>or</span></div>
+    <button type="button" class="ghost pk-btn hidden" id="pk-code" data-i18n>Sign in with Face ID / Touch ID</button>
+    <button type="button" class="link" id="back" data-i18n>Sign in again</button>
   </form>
   {% endif %}
 
   {% if page == 'lock' %}
   <form id="f-unlock" autocomplete="off">
-    <h1>Сайт закрыт</h1>
-    <p class="hint">Вы вошли как <b>{{ who }}</b>, но 10 минут ничего не делали. {% if has_pk %}Откройте по Face ID / Touch ID или введите{% else %}Введите{% endif %} код из приложения-аутентификатора, чтобы продолжить. Пароль не нужен.</p>
-    {% if has_pk %}<button type="button" class="pk-btn hidden" id="pk-unlock">Открыть по Face ID / Touch ID</button>{% endif %}
-    <label>Код<input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="20" spellcheck="false" autofocus></label>
-    <button type="submit">Продолжить</button>
-    <button type="button" class="link" id="lock-out">Выйти</button>
+    <h1 data-i18n>Site locked</h1>
+    <p class="hint"><span data-i18n>You are signed in as</span> <b>{{ who }}</b><span data-i18n>, but you have been inactive for 10 minutes.</span> {% if has_pk %}<span data-i18n>Unlock with Face ID / Touch ID or enter</span>{% else %}<span data-i18n>Enter</span>{% endif %} <span data-i18n>the code from your authenticator app to continue. No password needed.</span></p>
+    {% if has_pk %}<button type="button" class="pk-btn hidden" id="pk-unlock" data-i18n>Unlock with Face ID / Touch ID</button>{% endif %}
+    <label><span data-i18n>Code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="20" spellcheck="false" autofocus></label>
+    <button type="submit" data-i18n>Continue</button>
+    <button type="button" class="link" id="lock-out" data-i18n>Log out</button>
   </form>
   {% endif %}
 
   {% if page == 'invite' %}
   <form id="f-invite" autocomplete="on">
-    <h1>Приглашение</h1>
-    <p class="hint">Придумайте логин и пароль (от 12 символов, удобно фразой из нескольких слов). Затем настроим двухфакторную защиту.</p>
-    <label>Логин<input name="username" autocomplete="username" required maxlength="32" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9._\-]{3,32}"></label>
-    <label>Пароль<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-    <label>Пароль ещё раз<input name="password2" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-    <button type="submit">Дальше</button>
+    <h1 data-i18n>Invitation</h1>
+    <p class="hint" data-i18n>Choose a username and password (at least 12 characters; a phrase of several words works well). Then we will set up two-factor protection.</p>
+    <label><span data-i18n>Username</span><input name="username" autocomplete="username" required maxlength="32" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9._\-]{3,32}"></label>
+    <label><span data-i18n>Password</span><input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+    <label><span data-i18n>Repeat password</span><input name="password2" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+    <button type="submit" data-i18n>Next</button>
   </form>
   {% endif %}
 
   {% if page == 'reset' %}
   <form id="f-reset" autocomplete="on">
-    <h1>Восстановление доступа</h1>
-    <p class="hint">Задайте новый пароль. После этого заново настроим приложение-аутентификатор.</p>
-    <label>Новый пароль<input name="new_password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-    <label>Ещё раз<input name="password2" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-    <button type="submit">Дальше</button>
+    <h1 data-i18n>Access recovery</h1>
+    <p class="hint" data-i18n>Set a new password. After that we will set up the authenticator app again.</p>
+    <label><span data-i18n>New password</span><input name="new_password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+    <label><span data-i18n>Repeat</span><input name="password2" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+    <button type="submit" data-i18n>Next</button>
   </form>
   {% endif %}
 
   <form id="f-setup" class="hidden" autocomplete="off">
-    <h1>Двухфакторная защита</h1>
-    <p class="hint">Отсканируйте QR-код в Google Authenticator, Яндекс Ключе, 1Password или другом приложении и введите 6 цифр.</p>
-    <img id="qr" alt="QR-код для приложения-аутентификатора" width="220" height="220">
-    <details><summary>Не сканируется?</summary><p class="hint">Ключ для ручного ввода: <code id="secret"></code></p></details>
-    <label>Код из приложения<input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6"></label>
-    <button type="submit">Включить</button>
+    <h1 data-i18n>Two-factor protection</h1>
+    <p class="hint" data-i18n>Scan the QR code in Google Authenticator, Yandex Key, 1Password or another app and enter the 6 digits.</p>
+    <img id="qr" data-i18n-attr="alt:QR code for the authenticator app" alt="QR code for the authenticator app" width="220" height="220">
+    <details><summary data-i18n>Cannot scan it?</summary><p class="hint"><span data-i18n>Key for manual entry:</span> <code id="secret"></code></p></details>
+    <label><span data-i18n>Code from the app</span><input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6"></label>
+    <button type="submit" data-i18n>Enable</button>
   </form>
 
   <section id="codes" class="hidden">
-    <h1>Резервные коды</h1>
-    <p class="hint">Сохраните их сейчас (в менеджер паролей или на бумагу). Каждый код срабатывает один раз, если телефон потерян. Больше они не покажутся.</p>
+    <h1 data-i18n>Backup codes</h1>
+    <p class="hint" data-i18n>Save them now (in a password manager or on paper). Each code works once, in case you lose your phone. They will not be shown again.</p>
     <pre id="codes-list"></pre>
-    <button type="button" id="codes-copy" class="ghost">Скопировать</button>
-    <button type="button" id="codes-done">Я сохранил(а) коды, открыть сайт</button>
+    <button type="button" id="codes-copy" class="ghost" data-i18n>Copy</button>
+    <button type="button" id="codes-done" data-i18n>I have saved the codes, open the site</button>
   </section>
 
   <p id="err" class="err" role="alert"></p>
-  <a class="made-by" href="https://github.com/1kdev" target="_blank" rel="noopener" title="Автор проекта: github.com/1kdev">by 1kdev</a>
+  <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:Language"><button type="button" class="link" data-lang="en">English</button> · <button type="button" class="link" data-lang="ru">Русский</button></div>
+  <a class="made-by" href="https://github.com/1kdev" target="_blank" rel="noopener" data-i18n-attr="title:Project author: github.com/1kdev" title="Project author: github.com/1kdev">by 1kdev</a>
 </main>
 </body>
 </html>

@@ -1,9 +1,9 @@
-"""Резервные копии. В архив попадают папка data/ (кэш ответов, история окон, настройки) и ваши тексты:
-rules/, kb/, examples/, scripts/. Ключи (.env) не копируются никогда. Индекс поиска и список моделей не копируются:
-они пересоздаются сами.
+"""Backups. The archive contains the data/ folder (answer cache, window history, settings) and your texts:
+rules/, kb/, examples/, scripts/. Keys (.env) are never copied. The search index and the model list are not copied:
+they are rebuilt automatically.
 
-Копии лежат в backups/ (config.BACKUP_DIR). Раз в сутки копия делается сама (config.BACKUP_AUTO), хранятся последние
-config.BACKUP_KEEP штук. Восстановление сначала делает ещё одну копию «на всякий случай».
+Backups live in backups/ (config.BACKUP_DIR). Once a day a backup is made automatically (config.BACKUP_AUTO) and the latest
+config.BACKUP_KEEP are kept. A restore first makes one more backup "just in case".
 """
 import json
 import os
@@ -14,6 +14,7 @@ import zipfile
 from datetime import datetime
 
 import config
+from services.i18n import tr
 
 FOLDERS = ("data", "rules", "kb", "examples", "scripts")
 SKIP = {"data/kb_index.json", "data/models_cache.json"}
@@ -26,8 +27,8 @@ def _dir():
     return config.BACKUP_DIR
 
 
-# База входа (пользователи, сессии, ключи) в копию не входит: восстановление откатило бы удалённые аккаунты,
-# сброшенные пароли и закрытые сессии. Имя берётся из AUTH_DB, как и у самой базы.
+# The login database (users, sessions, keys) is not part of the backup: a restore would roll back deleted accounts,
+# reset passwords and closed sessions. The name is taken from AUTH_DB, like the database itself.
 _AUTH_DB = os.getenv("AUTH_DB", str(config.DATA_DIR / "auth.db")).rsplit("/", 1)[-1].rsplit("\\", 1)[-1] or "auth.db"
 _AUTH_DB_NAMES = {_AUTH_DB, _AUTH_DB + "-wal", _AUTH_DB + "-shm", _AUTH_DB + "-journal"}
 
@@ -44,7 +45,7 @@ def _files():
 
 
 def create(tag="manual"):
-    """Делает копию. Возвращает {"name", "size", "t", "files"}."""
+    """Makes a backup. Returns {"name", "size", "t", "files"}."""
     with _lock:
         name = f"backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}" + (f"-{tag}" if re.fullmatch(r"[a-z]+", tag or "") else "") + ".zip"
         path = _dir() / name
@@ -74,7 +75,7 @@ def list_backups():
 
 def prune():
     keep = max(1, int(getattr(config, "BACKUP_KEEP", 14)))
-    # копии «до восстановления» тоже считаются, но самые свежие всегда остаются
+    # "before restore" backups count too, but the newest ones always stay
     for old in list_backups()[keep:]:
         try:
             (_dir() / old["name"]).unlink()
@@ -84,10 +85,10 @@ def prune():
 
 def path_of(name):
     if not NAME_RE.match(name or ""):
-        raise ValueError("Неверное имя копии.")
+        raise ValueError(tr("Invalid backup name."))
     path = _dir() / name
     if not path.is_file():
-        raise ValueError("Такой копии нет.")
+        raise ValueError(tr("No such backup."))
     return path
 
 
@@ -101,7 +102,7 @@ def last_age_hours():
 
 
 def restore(name):
-    """Восстанавливает файлы из копии поверх текущих. Сначала делается копия текущего состояния."""
+    """Restores files from a backup over the current ones. A backup of the current state is made first."""
     path = path_of(name)
     safety = create("restore")
     restored = 0
@@ -126,7 +127,7 @@ def restore(name):
 
 
 def auto_if_needed():
-    """Раз в сутки копия делается сама. Возвращает данные копии, если она была сделана."""
+    """Once a day a backup is made automatically. Returns the backup data if one was made."""
     if not getattr(config, "BACKUP_AUTO", True):
         return None
     age = last_age_hours()
@@ -135,23 +136,23 @@ def auto_if_needed():
     return create("auto")
 
 
-# ---------- кэш ответов: выгрузка и загрузка ----------
+# ---------- answer cache: export and import ----------
 
 def export_cache():
     return config.ANSWERS_FILE.read_bytes() if config.ANSWERS_FILE.exists() else b"[]"
 
 
 def import_cache(raw):
-    """Добавляет записи из выгруженного файла в кэш; одинаковые вопросы не дублируются. Возвращает (добавлено, пропущено)."""
+    """Adds entries from an exported file to the cache; identical questions are not duplicated. Returns (added, skipped)."""
     from support import cache
     try:
         entries = json.loads(raw)
     except ValueError:
-        raise ValueError("Файл не похож на выгрузку кэша (не JSON).")
+        raise ValueError(tr("The file does not look like a cache export (not JSON)."))
     if isinstance(entries, dict):
         entries = entries.get("entries", [])
     if not isinstance(entries, list):
-        raise ValueError("В файле нет списка ответов.")
+        raise ValueError(tr("The file has no list of answers."))
     have = {(e["group"], e["mode"], cache._normalize(e["question"])) for e in cache.list_entries()}
     added = skipped = 0
     for e in entries:

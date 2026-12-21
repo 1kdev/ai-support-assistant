@@ -1,6 +1,6 @@
 - We answer only about our products (Nestly and the Pebble Labs apps).
 - No promises of dates, compensation or new features.
-- If neither the knowledge base nor the templates contain an answer, reply exactly НЕ_ЗНАЮ and make nothing up.
+- If neither the knowledge base nor the templates contain an answer, reply exactly NO_ANSWER and make nothing up.
 
 ## Subscriptions
 

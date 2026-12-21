@@ -1,3 +1,3 @@
-"""Версия программы. Файл перезаписывается при публикации обновления (publish.py), вручную его менять не нужно."""
+"""Program version. This file is overwritten when an update is published (publish.py); do not edit it by hand."""
 VERSION = "0.3.5"
 COMMIT_NUMBER = 35

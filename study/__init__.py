@@ -1,1 +1,1 @@
-"""Разделы «Ассистент» (универсальный чат) и «Тренировка» (модель играет клиента). С поддержкой клиентов напрямую не связаны."""
+"""The "Assistant" (general-purpose chat) and "Training" (the model plays the customer) sections. Not directly related to customer support."""

@@ -1,5 +1,5 @@
 :root {
-    /* единые размеры: отступы и скругления берутся только отсюда */
+    /* unified sizes: paddings and radii are taken only from here */
     --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
     --r-xs: 4px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 22px; --r-pill: 999px;
     --gutter: clamp(12px, 3vw, 28px);
@@ -10,7 +10,7 @@
     --warn: #8a5a00; --warn-bg: #fff4d6; --err: #b3261e; --err-bg: #fde8e6;
   }
 
-  /* Авто: следует системной теме */
+  /* Auto: follows the system theme */
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme]), :root[data-theme="auto"] {
       --bg: #14161a; --card: #1e2127; --text: #e8eaee; --muted: #9aa1ad;
@@ -50,7 +50,7 @@
     --warn: #8a5a00; --warn-bg: #fff4d6; --err: #b3261e; --err-bg: #fde8e6;
   }
 
-  /* Выбор темы в настройках */
+  /* Theme picker in the settings */
   .theme-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
   .theme-option {
     display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
@@ -125,14 +125,14 @@
     animation: spin .7s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
-  /* расход токенов */
+  /* token usage */
   #usage { margin-left: auto; min-width: 250px; font-size: 12px; color: var(--muted); }
   #usage .bar { height: 6px; background: var(--soft); border-radius: var(--r-pill); overflow: hidden; margin: 4px 0; }
   #usage .bar div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
   #usage b { color: var(--text); }
 
 
-  /* ---------- 2. AI CHAT (в духе ChatGPT / Claude) ---------- */
+  /* ---------- 2. AI CHAT (ChatGPT / Claude style) ---------- */
   
   
   
@@ -154,7 +154,7 @@
   
 
 
-  /* ===== v2: фикс кнопок, палитра Glass в стиле Apple, окно чата, layout-темы ===== */
+  /* ===== v2: button fix, Apple-style Glass palette, chat window, layout themes ===== */
   .user-bubble { display: none; overflow-wrap: anywhere; white-space: pre-wrap; }
   .user-bubble:empty { display: none !important; }
   .reply-quote { margin: 0 0 4px auto; width: fit-content; max-width: 82%; padding: 5px 12px; font-size: 12.5px; line-height: 1.35; color: var(--muted); border-right: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: var(--r-sm); overflow-wrap: anywhere; }
@@ -273,7 +273,7 @@
 
   
 
-  /* Окно чата: «закреплённое» поле ввода внизу (glass, ai, sidebar) */
+  /* Chat window: the "pinned" input field at the bottom (glass, ai, sidebar) */
   
   
   
@@ -283,7 +283,7 @@
 
   
 
-  /* ---------- 5. SIDEBAR: боковая панель слева, чат в стиле Slack ---------- */
+  /* ---------- 5. SIDEBAR: side panel on the left, Slack-style chat ---------- */
   
   
   
@@ -292,10 +292,10 @@
   
   
 
-  /* ---------- Боковая панель: доп. варианты ---------- */
+  /* ---------- Side panel: extra variants ---------- */
 
 
-  /* ---------- 9. APPLE (светлая и тёмная): сегмент-контрол, SF-типографика, пузыри iMessage ---------- */
+  /* ---------- 9. APPLE (light and dark): segmented control, SF typography, iMessage bubbles ---------- */
   :root[data-style="apple"] body { font-family: -apple-system, "SF Pro Text", "SF Pro Display", BlinkMacSystemFont, "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; letter-spacing: -.011em; }
   :root[data-style="apple"] header {
     position: sticky; top: 0; z-index: 6; justify-content: space-between; border: 0; border-bottom: 1px solid var(--border); padding: 10px 24px;
@@ -328,12 +328,12 @@
   :root[data-style="apple"] .answer { background: var(--abg); width: fit-content; max-width: 88%; padding: 9px 16px; border-radius: 20px 20px 20px 4px; }
   :root[data-style="apple"] .badge, :root[data-style="apple"] .notice, :root[data-style="apple"] .theme-option { border-radius: var(--r-lg); }
   :root[data-style="apple"] .badge { border-radius: var(--r-pill); }
-  /* выделения: вкладки без своего фона (иначе «пилюли» наползают на фон панели и выглядят кривыми) */
+  /* selections: tabs without a background of their own (otherwise the "pills" creep onto the panel background and look crooked) */
   :root[data-style="apple"] button.tab { background: none; box-shadow: none; }
   
   
   
-  /* пункты меню настроек, чипы, ответы теста: ровные скругления и видимое выделение */
+  /* settings menu items, chips, test answers: even rounding and a visible highlight */
   :root[data-style="apple"] .m-item { background: none; border-radius: var(--r-md); font-weight: 500; }
   :root[data-style="apple"] .m-item:not(.active):hover { background: var(--soft); opacity: 1; }
   :root[data-style="apple"] .m-item.active { background: var(--seg); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
@@ -345,7 +345,7 @@
   :root[data-style="apple"] .qz-opts button.good { box-shadow: inset 0 0 0 1.5px #2e9e5b; }
   :root[data-style="apple"] .qz-opts button.bad { box-shadow: inset 0 0 0 1.5px #d9534f; }
 
-  /* ===== Независимые настройки: навигация и окно чата (работают поверх любой темы) ===== */
+  /* ===== Independent settings: navigation and chat window (work on top of any theme) ===== */
   .opt-btn[aria-pressed="true"] { border-color: var(--accent) !important; box-shadow: 0 0 0 2px var(--accent) !important; }
   
   
@@ -365,26 +365,26 @@
     
   }
 
-  /* Окно чата: стандартное */
+  /* Chat window: standard */
   
   
   
   
-  /* Окно чата: AI-чат */
-  
-  
-  
-  
-  
-  /* Окно чата: iMessage */
+  /* Chat window: AI chat */
   
   
   
   
   
+  /* Chat window: iMessage */
+  
+  
+  
+  
+  
   
 
-/* Окно чата: Slack (аватары, без пузырей) */
+/* Chat window: Slack (avatars, no bubbles) */
 
 
 
@@ -393,7 +393,7 @@
 
 
 
-/* Окно чата: Telegram (светлые пузыри, пользователь справа) */
+/* Chat window: Telegram (light bubbles, user on the right) */
 
 
 
@@ -401,7 +401,7 @@
 
 
 
-/* Окно чата: Минимал (подписи «Вопрос» / «Ответ», тонкие линии) */
+/* Chat window: Minimal ("Question" / "Answer" captions, thin lines) */
 
 
 
@@ -411,7 +411,7 @@
 
 
 
-/* ===== Настройки оформления: строки «название — варианты» ===== */
+/* ===== Appearance settings: "name - options" rows ===== */
 .set-list { border-top: 1px solid var(--border); }
 .set-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--border); }
 .set-label { font-weight: 600; padding-top: 6px; }
@@ -424,14 +424,14 @@
 .pal-btn .theme-swatch { width: 44px; height: 18px; flex: none; }
 @media (max-width: 680px) { .set-row { grid-template-columns: 1fr; gap: 6px; } .set-label { padding-top: 0; } }
 
-  /* ===== ПАЛИТРЫ (цвета, data-theme) — работают с любым стилем ===== */
+  /* ===== PALETTES (colors, data-theme) - work with any style ===== */
   :root[data-theme="cream"] { color-scheme: light; --bg: #faf9f5; --card: #ffffff; --text: #1f1e1d; --muted: #77756e; --border: #e8e6dc; --accent: #c96442; --accent-text: #fff; --soft: #f0eee6; }
   :root[data-theme="apple"] { color-scheme: light; --bg: #f5f5f7; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --border: rgba(0,0,0,.08); --accent: #0071e3; --accent-text: #fff; --soft: #ececf0; }
   :root[data-theme="paper"] { color-scheme: light; --bg: #ffffff; --card: #ffffff; --text: #111111; --muted: #8a8a8a; --border: #e8e8e8; --accent: #111111; --accent-text: #fff; --soft: #f4f4f4; }
 
   :root[data-style="apple"] { --seg: light-dark(#fff, color-mix(in srgb, var(--soft), #fff 18%)); --hbg: color-mix(in srgb, var(--bg) 80%, transparent); --abg: color-mix(in srgb, var(--text) 10%, var(--card)); }
 
-  /* ===== Модальное окно «Настройки» ===== */
+  /* ===== "Settings" modal window ===== */
   .modal { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0,0,0,.45); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
   .modal-box { display: flex; width: min(980px, 100%); height: min(700px, 100%); background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; box-shadow: 0 24px 80px rgba(0,0,0,.35); }
   .modal-nav { width: 220px; flex: none; background: var(--bg); border-right: 1px solid var(--border); padding: 18px 10px; overflow: auto; }
@@ -516,7 +516,7 @@
 .range2 input::-moz-range-track { background: none; }
 .range2 input::-webkit-slider-thumb { pointer-events: auto; -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 2px solid var(--card); cursor: pointer; }
 .range2 input::-moz-range-thumb { pointer-events: auto; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--card); cursor: pointer; }
-/* ===== Свои выпадающие списки ===== */
+/* ===== Custom dropdown lists ===== */
 select.dd-native { display: none !important; }
 .dd { position: relative; display: inline-block; vertical-align: middle; max-width: 100%; }
 .dd-btn {
@@ -551,7 +551,7 @@ select.dd-native { display: none !important; }
 :root[data-style="apple"] .dd-menu { border-radius: var(--r-lg); }
 :root[data-theme="coffee"] { color-scheme: light; --bg: #f3ece6; --card: #fffaf6; --text: #2c2018; --muted: #85705f; --border: #e3d5c9; --accent: #8b5a3c; --accent-text: #fff; --soft: #eaddd1; }
 
-/* ===== Стиль GLASS: матовое стекло на цветном фоне ===== */
+/* ===== GLASS style: frosted glass on a colored background ===== */
 
 
 
@@ -565,12 +565,10 @@ select.dd-native { display: none !important; }
 
 
 
-/* ===== Стиль DOCK: нижняя плавающая панель вкладок, как в мобильных приложениях ===== */
+/* ===== DOCK style: floating bottom tab bar, like in mobile apps ===== */
 
-/* сама плавающая панель: включается пунктом «Навигация → Плавающий док снизу» (в стиле Dock она по умолчанию) */
-/* размытие у шапки «привязывает» к ней плавающие элементы, поэтому с доком оно отключается */
-
-
+/* the floating bar itself: enabled by the "Navigation → Floating dock at the bottom" item (in the Dock style it is on by default) */
+/* the header blur "binds" floating elements to it, so it is turned off with the dock */
 
 
 
@@ -579,11 +577,13 @@ select.dd-native { display: none !important; }
 
 
 
-/* ===== Палитра Studio: нейтральный графит и серый; синий (--accent) только для кнопок действия, прогресса и графика ===== */
+
+
+/* ===== Studio palette: neutral graphite and gray, blue (--accent) only for action buttons, progress and the chart ===== */
 :root[data-theme="studio"] { color-scheme: light; --bg: #f5f6f7; --card: #ffffff; --text: #212529; --muted: #646b73; --border: #dee2e6; --accent: #1668d6; --accent-text: #ffffff; --soft: #eceef0; }
 :root[data-theme="studio-dark"] { color-scheme: dark; --bg: #16181d; --card: #1e2126; --text: #e6e8ea; --muted: #9ba1a6; --border: #2f333a; --accent: #5c9dff; --accent-text: #0d1522; --soft: #262a31; --ok: #6fd69b; --ok-bg: rgba(111,214,155,.14); --warn: #f2c666; --warn-bg: rgba(242,198,102,.14); --err: #ff8f87; --err-bg: rgba(255,143,135,.14); }
 
-/* ===== Тёмные альтернативы светлых палитр ===== */
+/* ===== Dark alternatives of the light palettes ===== */
 :root[data-theme="sand-dark"] { color-scheme: dark; --bg: #1c1814; --card: #25201a; --text: #efe7da; --muted: #a89b88; --border: #3a3228; --accent: #e0794a; --accent-text: #1d0d04; --soft: #2f2820; --ok: #6fd69b; --ok-bg: rgba(111,214,155,.14); --warn: #f2c666; --warn-bg: rgba(242,198,102,.14); --err: #ff8f87; --err-bg: rgba(255,143,135,.14); }
 :root[data-theme="ocean-dark"] { color-scheme: dark; --bg: #0b1a20; --card: #11262e; --text: #e3f1f5; --muted: #86a6b1; --border: #1f3b46; --accent: #2bb5d1; --accent-text: #031519; --soft: #17303a; --ok: #6fd69b; --ok-bg: rgba(111,214,155,.14); --warn: #f2c666; --warn-bg: rgba(242,198,102,.14); --err: #ff8f87; --err-bg: rgba(255,143,135,.14); }
 :root[data-theme="cream-dark"] { color-scheme: dark; --bg: #1f1d1a; --card: #292623; --text: #ece8df; --muted: #a29c90; --border: #3a3631; --accent: #d9795a; --accent-text: #1f0c05; --soft: #322e2a; --ok: #6fd69b; --ok-bg: rgba(111,214,155,.14); --warn: #f2c666; --warn-bg: rgba(242,198,102,.14); --err: #ff8f87; --err-bg: rgba(255,143,135,.14); }
@@ -591,7 +591,7 @@ select.dd-native { display: none !important; }
 :root[data-theme="paper-dark"] { color-scheme: dark; --bg: #0e0e0e; --card: #151515; --text: #ebebeb; --muted: #787878; --border: #262626; --accent: #ebebeb; --accent-text: #0e0e0e; --soft: #1a1a1a; --ok: #6fd69b; --ok-bg: rgba(111,214,155,.14); --warn: #f2c666; --warn-bg: rgba(242,198,102,.14); --err: #ff8f87; --err-bg: rgba(255,143,135,.14); }
 :root[data-theme="coffee-dark"] { color-scheme: dark; --bg: #1d1612; --card: #271e18; --text: #f0e4d9; --muted: #aa9582; --border: #3c2f26; --accent: #c98a5e; --accent-text: #1e1006; --soft: #31261e; --ok: #6fd69b; --ok-bg: rgba(111,214,155,.14); --warn: #f2c666; --warn-bg: rgba(242,198,102,.14); --err: #ff8f87; --err-bg: rgba(255,143,135,.14); }
 
-/* ===== Стиль CONSOLE: контрасты и акценты терминала, но обычный шрифт ===== */
+/* ===== CONSOLE style: terminal contrasts and accents, but a regular font ===== */
 
 
 
@@ -610,7 +610,7 @@ select.dd-native { display: none !important; }
 
 
 
-/* ===== Стиль STUDIO: верхняя панель, список разделов слева, плоские карточки, графитовые акценты ===== */
+/* ===== STUDIO style: top bar, section list on the left, flat cards, graphite accents ===== */
 :root[data-style="studio"] body { font-size: 16px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
 
 
@@ -642,13 +642,13 @@ select.dd-native { display: none !important; }
 :root[data-style="studio"] .modal-box { border-radius: var(--r-sm); }
 :root[data-style="studio"] #usage .bar { height: 4px; }
 
-/* ===== Глобальные настройки поверх любого стиля ===== */
-/* шрифт */
+/* ===== Global settings on top of any style ===== */
+/* font */
 :root[data-font="sans"] :is(body, button, select, input, textarea) { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 :root[data-font="serif"] :is(body, button, select, input, textarea) { font-family: Georgia, "Times New Roman", serif; }
 :root[data-font="mono"] :is(body, button, select, input, textarea) { font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; }
 :root[data-font="rounded"] :is(body, button, select, input, textarea) { font-family: ui-rounded, "SF Pro Rounded", Nunito, Quicksand, system-ui, sans-serif; }
-/* плотность */
+/* density */
 :root[data-density="compact"] body { font-size: 13.5px; }
 :root[data-density="compact"] header { padding: 8px 16px; }
 :root[data-density="compact"] main { margin-top: 12px; }
@@ -666,19 +666,19 @@ select.dd-native { display: none !important; }
 :root[data-density="comfy"] :is(select, input[type=search], input[type=text], input[type=password], input[type=email], input[type=number], input[type=url], input[type=tel], input:not([type]), textarea) { padding: 12px 14px; }
 :root[data-density="comfy"] .dd-btn { padding: 12px 14px; }
 :root[data-density="comfy"] .dd-opt { padding: 11px 12px; }
-/* скругления */
+/* corner radius */
 :root[data-radius="sharp"] :is(.card, button, select, input, textarea, .notice, .badge, .answer, .quote, .user-bubble, .stat, .theme-option, .modal-box, .dd-btn, .dd-menu, .dd-opt, .thumb img, .m-item, nav, .dropzone, .ch-tip) { border-radius: var(--r-xs) !important; }
 :root[data-radius="round"] :is(.card, .modal-box, .stat, .dropzone) { border-radius: var(--r-xl) !important; }
 :root[data-radius="round"] :is(button, .badge, .dd-btn, nav, .m-item) { border-radius: var(--r-pill) !important; }
 :root[data-radius="round"] :is(select, input, textarea, .answer, .notice, .theme-option, .dd-menu, .thumb img) { border-radius: var(--r-lg) !important; }
 :root[data-radius="round"] .dd-opt { border-radius: var(--r-md) !important; }
-/* ширина контента */
+/* content width */
 :root[data-width="narrow"] main { max-width: 620px; }
 :root[data-width="wide"] main { max-width: 1180px; }
 
 
 
-/* ===== Разделы с чатом: Ассистент, Тренировка ===== */
+/* ===== Chat sections: Assistant, Training ===== */
 #view-tutor, #view-assistant { display: flex; flex-direction: column; min-height: 0; }
 .tu-msg .tu-img { display: block; max-width: 220px; max-height: 160px; border-radius: var(--r-md); margin-top: 8px; }
 .tu-shots { margin-top: 8px; font-size: 13px; opacity: .85; }
@@ -689,26 +689,26 @@ select.dd-native { display: none !important; }
 
 .tu-tabs { gap: 4px; }
 .tu-pane { display: flex; flex-direction: column; flex: 1; }
-select.hidden + .dd { display: none; }   /* у скрытого списка прячется и его красивая оболочка */
+select.hidden + .dd { display: none; }   /* a hidden list also hides its fancy wrapper */
 .tu-chip { padding: 6px 12px; font-size: 13px; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tu-chip[aria-pressed="true"] { border-color: var(--accent) !important; background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .tu-chips { gap: 6px; flex: 1; min-width: 0; }
-/* история чатов и email */
-/* окна: вкладки сверху */
+/* chat and email history */
+/* windows: tabs on top */
 .win-bar { display: flex; align-items: center; gap: 8px; padding: 0 0 6px; }
 .win-tabs { position: relative; display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 8px 10px 2px 2px; }
 .win-tabs::-webkit-scrollbar { display: none; }
 .win-tabs .tab { flex: none; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .win-tabs .win-add { font-size: 18px; line-height: 1; padding: 4px 11px; }
 .win-more-wrap { flex: none; }
-/* id в селекторе, чтобы отступы тем («Apple» и др.) не сдвигали содержимое кнопок */
+/* id in the selector so that theme paddings ("Apple" and others) do not shift the button contents */
 #lg-menu.win-more { box-sizing: border-box; width: 36px; height: 36px; padding: 0 !important; display: inline-grid; place-items: center; line-height: 1; }
 #lg-menu.win-more svg { display: block; }
 :is(#lg-chats, #tu-chats, #as-chats) .win-add { padding: 4px 11px !important; font-size: 18px; line-height: 1; }
 .win-bar.busy { opacity: .55; pointer-events: none; }
-/* вкладки окон закреплены сверху и не уезжают при прокрутке чата; --stick-top = высота липкой шапки (считает скрипт) */
+/* window tabs are pinned to the top and do not scroll away with the chat; --stick-top = height of the sticky header (computed by the script) */
 #win-bar { position: sticky; top: var(--stick-top, 0px); z-index: 7; padding-bottom: 6px; background: color-mix(in srgb, var(--bg) 0%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-/* вкладка окна с кнопкой «×» справа (появляется при наведении) */
+/* window tab with a "×" button on the right (appears on hover) */
 :is(#lg-chats, #tu-chats, #as-chats) .win-item { position: relative; flex: none; display: inline-flex; align-items: center; }
 :is(#lg-chats, #tu-chats, #as-chats) .win-item .tab { max-width: 190px; }
 :is(#lg-chats, #tu-chats, #as-chats) .win-item.ctx .tab::after { content: " ●"; color: var(--ok); font-size: 9px; vertical-align: middle; }
@@ -721,7 +721,7 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 :is(#lg-chats, #tu-chats, #as-chats) .win-edit { flex: none; width: 150px; font: inherit; font-size: 13px; padding: 4px 9px; border-radius: var(--r-sm); }
 .dd-opt.danger { color: var(--err); }
 
-/* ответ ещё считается: показываем вопрос и «думаю», остальное прячем */
+/* the answer is still being computed: show the question and "thinking", hide the rest */
 .wait-row { display: none; }
 #result.pending > :not(.user-bubble):not(.reply-quote):not(#wait-row) { display: none !important; }
 #result.pending #wait-row { display: flex; align-items: center; gap: 10px; color: var(--muted); }
@@ -729,7 +729,7 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 .dots i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .35; animation: dots 1.2s infinite ease-in-out; }
 .dots i:nth-child(2) { animation-delay: .2s; }
 .dots i:nth-child(3) { animation-delay: .4s; }
-/* появление пузырей сообщений и акцент на новом: пузырь «всплывает», затем один раз подсвечивается */
+/* message bubbles appear and the new one is emphasized: the bubble "floats up", then is highlighted once */
 @keyframes bubble-in { 0% { opacity: 0; transform: translateY(14px) scale(.92); } 55% { opacity: 1; transform: translateY(-2px) scale(1.025); } 100% { opacity: 1; transform: none; } }
 @keyframes accent-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 100% { box-shadow: 0 0 0 16px color-mix(in srgb, var(--accent) 0%, transparent); } }
 .fresh-user { animation: bubble-in .42s cubic-bezier(.2, .9, .3, 1.15) both, accent-pulse .9s ease-out .25s 1; transform-origin: 100% 100%; }
@@ -741,7 +741,7 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 .lg-entry:first-child { margin-top: 0; padding-top: 0; border-top: none; }
 .lg-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .lg-entry .quote, .lg-entry .answer { margin-top: 8px; }
-/* наставник */
+/* mentor */
 .tu-list { display: flex; flex-direction: column; gap: 10px; padding: 18px 16px; margin-top: 16px; border: 1px solid var(--border); border-radius: var(--r-lg);
   background: color-mix(in srgb, var(--text) 3.5%, transparent); overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain;
   height: clamp(220px, calc(100dvh - 380px), 900px); margin-bottom: 14px; min-height: 160px; }
@@ -756,7 +756,7 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 .tu-box { margin-bottom: 0; flex: none; }
 .tu-box textarea { resize: none; }
 
-/* ===== Чат с клиентами: те же отдельные блоки, что у наставника: шапка, беседа, поле ввода ===== */
+/* ===== Customer chat: the same separate blocks as the mentor has: header, conversation, input field ===== */
 #view-answer > .chat-head { margin-bottom: 0; padding: 10px 14px; }
 .conv { overflow-x: hidden !important; display: flex; flex-direction: column; gap: 14px; margin: 14px 0; padding: 18px 16px; height: 420px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
   border: 1px solid var(--border); border-radius: var(--r-lg); background: color-mix(in srgb, var(--text) 3.5%, transparent); }
@@ -777,12 +777,12 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 :root[data-radius="sharp"] .conv { border-radius: var(--r-xs); }
 
 
-/* выбор тем */
+/* topic picker */
 .tu-picked { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tu-group { margin-top: 12px; }
 .tu-group > .label { margin-bottom: 6px; }
 .tu-group > div { display: flex; flex-wrap: wrap; gap: 6px; }
-/* задачи: редактор кода с подсветкой */
+/* tasks: code editor with highlighting */
 .tu-task { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .ed { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-md); background: color-mix(in srgb, var(--text) 5%, var(--card)); }
 .ed:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
@@ -809,12 +809,12 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 .t-bi { color: #3b9fc4; }
 .t-fn { color: #b07ad6; font-weight: 600; }
 .t-dec { color: #d08a2e; }
-/* подсказка наставника под кодом */
+/* mentor hint under the code */
 #pr-hint { border-color: color-mix(in srgb, #e0a800 55%, var(--border)); }
 .hint-q { margin-bottom: 8px; }
 .hint-a { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .hint-lines { color: #e0a800; font-weight: 600; font-size: 13px; }
-/* результаты автотестов */
+/* autotest results */
 .pr-sum { font-weight: 600; margin-bottom: 8px; }
 .rv-card { margin-top: 12px; }
 .rv-card.rv-collapsed { padding-top: 8px; padding-bottom: 8px; }
@@ -856,7 +856,7 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 .pr-row.ok { border-color: color-mix(in srgb, #2e9e5b 55%, var(--border)); background: color-mix(in srgb, #2e9e5b 9%, transparent); }
 .pr-row.bad { border-color: color-mix(in srgb, #d9534f 60%, var(--border)); background: color-mix(in srgb, #d9534f 9%, transparent); }
 #pr-results .muted { white-space: pre-wrap; overflow-wrap: anywhere; }
-/* тесты */
+/* tests */
 .qz-q { font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .qz-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .qz-opts button { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; padding: 9px 13px; }
@@ -867,18 +867,18 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 .qz-read { margin-top: 8px; font-size: .93em; }
 .qz-bar { height: 6px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--text) 12%, transparent); overflow: hidden; margin: 6px 2px 12px; }
 .qz-bar > div { height: 100%; width: 0; background: #2e9e5b; transition: width .25s; }
-/* идеи */
+/* ideas */
 .md { line-height: 1.6; overflow-wrap: anywhere; }
 .md-h { font-weight: 700; margin: 14px 0 4px; }
 .md-h:first-child { margin-top: 0; }
 .md-p { white-space: pre-wrap; }
 .md-li { padding-left: 18px; position: relative; }
 .md-li::before { content: "•"; position: absolute; left: 4px; color: var(--accent); }
-/* окно вопроса наставнику */
+/* mentor question window */
 .tu-modal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.45); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
 .tu-modal-box { width: min(560px, 100%); margin: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
 .tu-modal-box textarea { width: 100%; resize: none; }
-/* окно истории: список и запись лежат рядом, запись «выезжает» слева направо */
+/* history window: the list and the entry sit side by side, the entry "slides in" from left to right */
 .hist-box { width: min(760px, 100%); display: flex; flex-direction: column; max-height: 88vh; }
 .hist-slider { overflow: hidden; margin-top: 14px; flex: 1; min-height: 0; display: flex; }
 .hist-track { display: flex; width: 200%; flex: none; transition: transform .25s ease; min-height: 0; }
@@ -892,20 +892,20 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 .hist-q .qz-opts button { opacity: .8; cursor: default; }
 :root[data-radius="sharp"] :is(.tu-msg, .tu-msg pre, .tu-msg code, .pr-row, .qz-note, .qz-code, .ed, .tu-modal-box, .tu-chip, .hist-code) { border-radius: var(--r-xs) !important; }
 
-/* ===== Ответ ИИ: заметно отличается от вопроса и фона в любой палитре, стиле и окне чата ===== */
+/* ===== AI answer: clearly different from the question and the background in any palette, style and chat window ===== */
 
 :root[data-theme] #answer-view:empty { display: none; }
-/* «пузыри»: без толстой полоски слева, форма из самого стиля */
+/* "bubbles": no thick stripe on the left, the shape comes from the style itself */
 
-/* Slack и боковая панель: аватар «AI» внутри плашки */
-
-
-/* «Минимал»: подпись внутри плашки */
+/* Slack and side panel: the "AI" avatar inside the plate */
 
 
-/* ===== STUDIO: графитовые кнопки и серые акценты окон =====
-   Синий (--accent) остаётся только на кнопках действия (.primary.action),
-   полосах прогресса, графике и ползунке диапазона. Всё остальное — нейтральное. */
+/* "Minimal": the caption inside the plate */
+
+
+/* ===== STUDIO: graphite buttons and gray window accents =====
+   Blue (--accent) remains only on action buttons (.primary.action),
+   progress bars, the chart and the range slider. Everything else is neutral. */
 :root[data-theme="studio"] {
   --ink: #23272e; --ink-hover: #343a43; --on-ink: #ffffff;
   --ring: #495057; --chrome: #adb5bd;
@@ -923,14 +923,14 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
   --code-fn: #63c7d6;
 }
 
-/* кнопки: обычные — серые с рамкой, главные — тёмный графит */
+/* buttons: regular ones are gray with a border, primary ones are dark graphite */
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) button.primary,
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) button.primary:hover {
   background: var(--ink); color: var(--on-ink); border-color: var(--ink); filter: none;
 }
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) button.primary:hover { background: var(--ink-hover); border-color: var(--ink-hover); }
 :root:is([data-theme="studio"],[data-theme="studio-dark"])[data-style="apple"] button.primary:hover { opacity: 1; }
-/* кнопки действия — синие: Ответить, Сгенерировать, Спросить, Проверить, Новое задание, Ещё тест */
+/* action buttons are blue: Reply, Generate, Ask, Check, New task, One more test */
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) button.primary.action,
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) button.primary.action:hover {
   background: var(--accent); color: var(--accent-text); border-color: var(--accent); filter: none;
@@ -939,7 +939,7 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) button.primary:disabled,
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) button.primary.action:disabled { opacity: .55; filter: none; }
 
-/* активные разделы и вкладки: графитовый текст и серая подложка */
+/* active sections and tabs: graphite text and a gray backing */
 
 :root:is([data-theme="studio"],[data-theme="studio-dark"])[data-style="studio"] main button.tab.active,
 :root:is([data-theme="studio"],[data-theme="studio-dark"])[data-style="studio"] main button.tab.active:hover { color: var(--text); border-bottom-color: var(--ink); }
@@ -948,11 +948,11 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 
 
 
-/* окно чата: серая плашка ответа вместо цветной */
+/* chat window: a gray answer plate instead of a colored one */
 
-/* аватары «AI» / «✦» — серые */
+/* "AI" / "✦" avatars are gray */
 
-/* реплики пользователя: графит вместо цвета темы */
+/* user messages: graphite instead of the theme color */
 :root:is([data-theme="studio"],[data-theme="studio-dark"])[data-style="apple"] .user-bubble,
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) .tu-msg.me { background: var(--bubble-bg); color: var(--bubble-text); }
 
@@ -960,7 +960,7 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 
 :root:is([data-theme="studio"],[data-theme="studio-dark"])[data-style="studio"] .quote { border-left-color: var(--chrome); }
 
-/* выделение и фокус — серые, без цветной обводки */
+/* selection and focus are gray, with no colored outline */
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) :is(textarea:focus, select:focus, input:focus, button:focus-visible) { outline-color: var(--ring); }
 :root:is([data-theme="studio"],[data-theme="studio-dark"])[data-style="studio"] :is(select, input, textarea):focus,
 :root:is([data-theme="studio"],[data-theme="studio-dark"])[data-style="apple"] :is(select, input, textarea):focus {
@@ -979,12 +979,12 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) .f-list button.active { border-color: var(--ring); box-shadow: 0 0 0 1px var(--ring); }
 :root:is([data-theme="studio"],[data-theme="studio-dark"])[data-style="apple"] .f-list button.active { box-shadow: 0 0 0 2px var(--ring); }
 
-/* пояснения и разметка: нейтральные */
+/* hints and markup: neutral */
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) .qz-note { background: var(--plate); border-color: var(--border); }
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) .md-li::before { color: var(--muted); }
 :root:is([data-theme="studio"],[data-theme="studio-dark"]) .t-fn { color: var(--code-fn); }
 
-/* ===== Верхняя полоса и беседа «слиты»: полоса вплотную к верху, беседа на всю ширину без рамок, как в Claude ===== */
+/* ===== The top bar and the conversation are "merged": the bar is flush with the top, the conversation spans the full width with no borders, like in Claude ===== */
 .topbar { display: none; }
 #topbar[data-view="tutor"] { display: block; margin-bottom: 14px; }
 #topbar[data-view="tutor"] #topbar-title, #topbar:not([data-view="tutor"]) .tu-nav { display: none; }
@@ -993,9 +993,9 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 
 
 /* ===================================================================================================
-   v3. Единая раскладка, как в Claude: панель разделов слева, компактная полоса сверху, беседа без рамок
-   на всю высоту, поле ввода у нижнего края. Страница целиком не прокручивается: листается только беседа
-   (или содержимое раздела). Действует для обоих стилей (Apple, Studio) и всех палитр.
+   v3. One layout, like in Claude: sections panel on the left, a compact bar on top, a borderless conversation
+   over the full height, the input field at the bottom edge. The page as a whole does not scroll: only the conversation scrolls
+   (or the section content). Applies to both styles (Apple, Studio) and all palettes.
    =================================================================================================== */
 :root { --side: 212px; --colw: 780px; --bar-h: 44px; --pad: 20px; --gutter: max(var(--pad), calc((100% - var(--colw)) / 2)); }
 :root[data-width="narrow"] { --colw: 640px; }
@@ -1003,7 +1003,7 @@ select.hidden + .dd { display: none; }   /* у скрытого списка п�
 html { height: 100%; }
 :root[data-theme] body { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; }
 
-/* --- панель разделов --- */
+/* --- --- sections panel --- --- */
 :root[data-theme] body > header {
   grid-column: 1; position: static; display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 12px;
   width: auto; min-height: 0; margin: 0; padding: 12px 8px 10px; overflow: hidden;
@@ -1021,7 +1021,7 @@ html { height: 100%; }
 :root[data-theme] body > header #usage { margin: auto 0 0; min-width: 0; width: auto; padding: 10px 10px 2px; border-top: 1px solid var(--border); font-size: 11.5px; position: static; background: none; color: var(--muted); display: block; }
 :root[data-theme] body > header #usage .bar { height: 3px; }
 
-/* --- правая часть: полоса сверху и содержимое раздела --- */
+/* --- --- right part: top bar and section content --- --- */
 :root[data-theme] body > main { grid-column: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; max-width: none; margin: 0; padding: 0; overflow: hidden; }
 :root[data-theme] body #warnings { flex: none; }
 :root[data-theme] body :is(#warnings .notice, #balance-note) { margin: 0; border-radius: 0; padding: 5px 16px; font-size: 12.5px; border-bottom: 1px solid var(--border); }
@@ -1035,7 +1035,7 @@ html { height: 100%; }
 :root[data-theme] body #topbar[data-view="tutor"] { margin: 0; }
 :root[data-theme] body #topbar :is(#tu-meta) { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :root[data-theme] body :is(#win-bar, #tu-bar, #as-bar) .win-tabs { align-self: stretch; align-items: center; gap: 2px; padding: 0 8px 0 0; }
-/* вкладки в полосе: маленькие «таблетки» одного вида в обоих стилях */
+/* tabs in the bar: small "pills" of one look in both styles */
 :root[data-theme] body :is(#win-bar, #topbar, #tu-bar, #as-bar) button.tab {
   padding: 4px 10px; border: 0; border-radius: var(--r-sm); font-size: 13px; font-weight: 500; line-height: 1.5;
   color: var(--muted); background: none; box-shadow: none;
@@ -1050,11 +1050,11 @@ html { height: 100%; }
 :root[data-theme] body #lg-menu.win-more { width: 30px; height: 30px; border-radius: var(--r-sm); background: none; border: 0; color: var(--muted); }
 :root[data-theme] body #lg-menu.win-more:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 
-/* разделы: каждый занимает всю оставшуюся высоту и листается сам */
+/* sections: each takes the whole remaining height and scrolls on its own */
 :root[data-theme] body :is(#view-ticket, #view-cache, #view-tutor, #view-assistant, #view-training, #view-answer) { flex: 1; min-height: 0; width: auto; max-width: none; margin: 0; overflow-y: auto; }
 :root[data-theme] body :is(#view-ticket, #view-cache) { padding: 18px var(--gutter) 28px; }
 
-/* --- чат с клиентами --- */
+/* --- --- customer chat --- --- */
 :root[data-theme] body #view-answer { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 :root[data-theme] body .conv {
   flex: 1; min-height: 0; height: auto !important; margin: 0; padding: 18px var(--gutter) 10px; gap: 18px;
@@ -1072,7 +1072,7 @@ html { height: 100%; }
 :root[data-theme] body .compose-bar button.primary { min-height: 32px; padding: 0 16px; font-size: 13.5px; }
 :root[data-theme] body .compose-bar .compose-hint { font-size: 11.5px; }
 
-/* --- сообщения: вопрос клиента справа, ответ слева, подпись и действия под ответом --- */
+/* --- --- messages: customer question on the right, answer on the left, caption and actions under the answer --- --- */
 .lg-card { margin: 0; padding: 0; background: none; border: 0; box-shadow: none; flex: none; }
 .lg-list { display: flex; flex-direction: column; gap: 18px; margin: 0; }
 .lg-more { align-self: center; font-size: 12.5px; }
@@ -1088,16 +1088,16 @@ html { height: 100%; }
 }
 :root[data-theme] body #answer-view:empty { display: none; }
 :root[data-theme] body #answer-edit { margin: 0; border-radius: var(--r-lg); }
-/* iMessage: цветной пузырь вопроса, серый пузырь ответа */
+/* iMessage: colored question bubble, gray answer bubble */
 :root[data-chat="imessage"] body :is(.msg, .lg-entry) > .user-bubble, :root[data-chat="imessage"] body .tu-msg.me { background: var(--accent); color: var(--accent-text); }
 :root[data-chat="imessage"] body :is(.msg, .lg-entry) > .answer, :root[data-chat="imessage"] body .tu-msg.ai { background: color-mix(in srgb, var(--text) 9%, var(--bg)); border: 0; }
-/* Telegram: светлый пузырь вопроса в тон акцента, ответ на «карточке» с лёгкой тенью */
+/* Telegram: light question bubble tinted with the accent, the answer on a "card" with a light shadow */
 :root[data-chat="telegram"] body :is(.msg, .lg-entry) > .user-bubble, :root[data-chat="telegram"] body .tu-msg.me { background: color-mix(in srgb, var(--accent) 24%, var(--card)); color: var(--text); border-radius: 16px 16px 4px 16px; box-shadow: 0 1px 1.5px rgba(0, 0, 0, .12); }
 :root[data-chat="telegram"] body :is(.msg, .lg-entry) > .answer, :root[data-chat="telegram"] body .tu-msg.ai { background: var(--card); border: 0; border-radius: 16px 16px 16px 4px; box-shadow: 0 1px 1.5px rgba(0, 0, 0, .14); }
-/* палитра Studio: без цветных пузырей, графит и серый */
+/* Studio palette: no colored bubbles, graphite and gray */
 :root:is([data-theme="studio"], [data-theme="studio-dark"])[data-chat="imessage"] body :is(:is(.msg, .lg-entry) > .user-bubble, .tu-msg.me) { background: var(--bubble-bg); color: var(--bubble-text); }
 :root:is([data-theme="studio"], [data-theme="studio-dark"])[data-chat="telegram"] body :is(:is(.msg, .lg-entry) > .user-bubble, .tu-msg.me) { background: color-mix(in srgb, var(--text) 11%, var(--card)); color: var(--text); }
-/* подпись под ответом и действия: мелко и без рамок */
+/* caption under the answer and actions: small and borderless */
 .msg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 0 4px; font-size: 12px; color: var(--muted); }
 .msg-meta .badge { font-size: 11px; padding: 1px 8px; }
 .msg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 0 0 0 0; }
@@ -1105,7 +1105,7 @@ html { height: 100%; }
   padding: 3px 9px; border: 0; border-radius: var(--r-sm); font-size: 12.5px; font-weight: 500; color: var(--muted); background: none; box-shadow: none; min-height: 0;
 }
 :root[data-theme] body :is(.msg-actions, .msg-meta) button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); opacity: 1; }
-/* действия под ответом: значки одной группой, ряд не шире самого пузыря ответа */
+/* actions under the answer: icons as one group, the row is no wider than the answer bubble itself */
 :root[data-theme] body :is(.lg-entry > .msg-meta, #result > .msg-meta, #result > .msg-actions) { align-self: flex-start; width: fit-content; max-width: min(82%, 680px); box-sizing: border-box; }
 .msg-tools { display: inline-flex; align-items: center; gap: 0; flex: none; }
 :root[data-theme] body :is(.msg-tools button, #copy, #like, #dislike, #del-msg) { padding: 3px 7px; min-width: 28px; justify-content: center; }
@@ -1115,7 +1115,7 @@ html { height: 100%; }
 :root[data-theme] body #result.pending #wait-row { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 :root[data-theme] body #result:not(.pending) #wait-row { display: none; }
 
-/* сворачиваемое пояснение: строка-ссылка, по нажатию текст плавно выезжает и заезжает обратно */
+/* collapsible explanation: a link-like row, on click the text smoothly slides out and back */
 .disc { align-self: flex-start; max-width: min(82%, 680px); }
 :root[data-theme] body .disc-btn {
   display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px 2px 4px; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none;
@@ -1130,7 +1130,7 @@ html { height: 100%; }
 .disc-body .quote { margin: 6px 0 4px 9px; font-size: 13px; opacity: 0; transition: opacity .2s ease; }
 .disc.open .disc-body .quote { opacity: 1; }
 
-/* --- ассистент и тренировка: чат устроен так же, остальные вкладки листаются как страница --- */
+/* --- --- assistant and training: the chat is built the same way, the other tabs scroll like a page --- --- */
 :root[data-theme] body :is(#view-tutor, #view-assistant, #view-training) { display: flex; flex-direction: column; padding: 0; }
 :root[data-theme] body #view-assistant > #as-error { margin: 10px var(--gutter) 0; flex: none; }
 :root[data-theme] body :is(#view-assistant > #as-pane, #view-training > #tr-pane) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -1149,16 +1149,16 @@ html { height: 100%; }
 :root[data-theme] body .tu-msg.me { border-bottom-right-radius: 5px; }
 :root[data-theme] body .tu-msg.ai { border-bottom-left-radius: 5px; }
 
-/* --- тикеты: обычная страница с карточками --- */
+/* --- --- tickets: a regular page with cards --- --- */
 :root[data-theme] body #t-result .user-bubble { display: block; width: fit-content; max-width: 82%; margin: 0 0 12px auto; padding: 8px 14px; border-radius: 19px 19px 5px 19px; background: color-mix(in srgb, var(--text) 9%, var(--bg)); color: var(--text); }
 :root[data-theme] body #t-result .user-bubble:empty { display: none; }
 
-/* плотность: компактная полоса и поля ещё ниже */
+/* density: compact bar and even lower fields */
 :root[data-density="compact"] { --bar-h: 40px; }
 :root[data-density="comfy"] { --bar-h: 50px; --side: 228px; }
 :root[data-radius="sharp"] body :is(.user-bubble, .answer, .tu-msg, #view-answer > .composer, .tu-box) { border-radius: var(--r-xs) !important; }
 
-/* верхняя полоса разделов не ломается на узкой ширине: вкладки прокручиваются, подробности расхода прячутся */
+/* the top sections bar does not break on a narrow width: tabs scroll, usage details are hidden */
 :root[data-theme] body #topbar { container-type: inline-size; }
 :root[data-theme] body #topbar .tu-nav { flex-wrap: nowrap; min-width: 0; gap: 8px; }
 :root[data-theme] body #topbar .tu-tabs { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
@@ -1175,7 +1175,7 @@ html { height: 100%; }
 :root[data-theme] body.side-off > main { grid-column: 1; }
 @media (max-width: 760px) { #side-btn { display: none !important; } }
 
-/* узкий экран: панель разделов превращается в одну компактную строку сверху */
+/* narrow screen: the sections panel turns into one compact row at the top */
 @media (max-width: 760px) {
   :root[data-theme] body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   :root[data-theme] body > header { grid-column: 1; grid-row: 1; flex-direction: row; align-items: center; gap: 8px; padding: 5px 10px; border-right: 0; border-bottom: 1px solid var(--border); }
@@ -1191,7 +1191,7 @@ html { height: 100%; }
 .field .dd { display: block; }
 .field .dd-btn { min-width: 0; }
 
-/* несколько запросов сразу: на вкладке окна крутится индикатор, пока идёт запрос, и горит точка, когда пришёл непрочитанный ответ */
+/* several requests at once: a spinner runs on the window tab while a request is in progress, and a dot lights up when an unread answer arrives */
 .win-item.busy .tab::before, .mode-btn.has-busy::after {
   content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 6px; vertical-align: -1px; box-sizing: border-box;
   border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite;
@@ -1202,25 +1202,25 @@ html { height: 100%; }
 .mode-btn.has-busy::after, .mode-btn.has-unread::after { margin: 0 0 0 6px; }
 .win-bar.busy { opacity: 1; pointer-events: auto; }
 
-/* крестик удаления окна: внутри своей вкладки, у правого края, и не наезжает на соседнюю */
+/* window delete cross: inside its tab, at the right edge, and does not overlap the neighbouring one */
 :root[data-theme] body :is(#lg-chats, #tu-chats, #as-chats) .win-item .tab { padding-right: 24px; max-width: 200px; }
 :root[data-theme] body :is(#lg-chats, #tu-chats, #as-chats) .win-x { top: 50%; right: 5px; transform: translateY(-50%); width: 15px; height: 15px; font-size: 11px; border: 0; background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
 :root[data-theme] body :is(#lg-chats, #tu-chats, #as-chats) .win-x:hover { background: var(--err); color: #fff; }
 
-/* чаты ассистента во вкладках того же вида, что окна основного чата */
+/* assistant chats in tabs of the same look as the windows of the main chat */
 :root[data-theme] body :is(#tu-bar, #as-bar) { justify-content: space-between; }
 :root[data-theme] body :is(#tu-bar #tu-clear, #as-bar #as-clear) { flex: none; padding: 4px 10px; font-size: 13px; border: 0; background: none; color: var(--muted); border-radius: var(--r-sm); }
 :root[data-theme] body :is(#tu-bar #tu-clear, #as-bar #as-clear):hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 .conv-top { align-self: center; font-size: 12px; color: var(--muted); flex: none; }
 
 /* ===================================================================================================
-   v4. Значки, настройки карточками, выбор модели и провайдера, потоковый ответ.
-   Приёмы взяты из второго сайта (Chat Assistant): заголовки с засечками, скруглённые карточки,
-   значок в цветной плитке, список разделов настроек слева, выбор темы карточками с превью.
+   v4. Icons, settings as cards, model and provider picker, streaming answer.
+   The techniques are borrowed from the second site (Chat Assistant): serif headings, rounded cards,
+   an icon in a colored tile, the list of settings sections on the left, theme picker with preview cards.
    =================================================================================================== */
 :root { --serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif; }
 
-/* --- значки: data-ic="имя" рисует значок перед текстом (см. ICONS в скрипте) --- */
+/* --- --- icons: data-ic="name" draws an icon before the text (see ICONS in the script) --- --- */
 [data-ic]::before {
   content: ""; display: inline-block; flex: none; width: 1.15em; height: 1.15em; margin-right: .5em; vertical-align: -.2em;
   background: currentColor; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center;
@@ -1232,7 +1232,7 @@ html { height: 100%; }
 .stat-toggle:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 #attach, #ask { min-width: 40px; justify-content: center; }
 #attach::before, #ask::before { margin-right: 0 !important; }
-#ask:disabled::before, #tu-go:disabled::before { display: none; }          /* пока идёт запрос, на кнопке крутится индикатор вместо значка */
+#ask:disabled::before, #tu-go:disabled::before { display: none; }          /* while a request is running, a spinner turns on the button instead of the icon */
 .ic-tile { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 .ic-tile::before { margin: 0; width: 18px; height: 18px; }
 .ic-tile.big { width: 46px; height: 46px; border-radius: var(--r-lg); }
@@ -1240,9 +1240,9 @@ html { height: 100%; }
 :root:is([data-theme="studio"], [data-theme="studio-dark"]) .ic-tile { background: var(--soft); color: var(--text); }
 :root[data-theme] body > header nav button.tab { display: flex; align-items: center; }
 :root[data-theme] body > header nav { flex: 1; min-height: 0; }
-:root[data-theme] body > header nav #nav-settings { margin-top: auto; }       /* «Настройки» прижаты к низу панели, как на втором сайте */
+:root[data-theme] body > header nav #nav-settings { margin-top: auto; }       /* "Settings" is pushed to the bottom of the panel, like on the second site */
 
-/* --- окно «Настройки» --- */
+/* --- --- "Settings" window --- --- */
 .modal-box { width: min(1080px, 100%); height: min(790px, 100%); border-radius: var(--r-xl); }
 .modal-nav { width: 252px; padding: 26px 12px 14px; display: flex; flex-direction: column; }
 .modal-title { font-family: var(--serif); font-size: 25px; font-weight: 500; letter-spacing: -.01em; padding: 0 12px 12px; }
@@ -1271,7 +1271,7 @@ html { height: 100%; }
   :root[data-theme] body > header nav #nav-settings { margin-top: 0; }
 }
 
-/* --- карточки настроек --- */
+/* --- --- settings cards --- --- */
 .sc { display: flex; gap: 14px; align-items: flex-start; padding: 16px 18px; margin: 0 0 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-lg); }
 .sc-body { flex: 1; min-width: 0; }
 .sc-title { font-weight: 600; font-size: 15px; line-height: 1.3; }
@@ -1295,7 +1295,7 @@ html { height: 100%; }
 .sc .range-in input[type=number] { width: 120px; }
 .range-in .muted { white-space: nowrap; }
 
-/* ползунок */
+/* slider */
 .slider-row { display: flex; align-items: center; gap: 14px; }
 .slider input[type=range] { flex: 1; -webkit-appearance: none; appearance: none; height: 6px; padding: 0; border: 0; border-radius: var(--r-pill); outline: 0;
   background: linear-gradient(to right, var(--accent) var(--pct, 50%), var(--soft) var(--pct, 50%)); }
@@ -1304,13 +1304,13 @@ html { height: 100%; }
 .slider-val { min-width: 54px; text-align: right; font-variant-numeric: tabular-nums; }
 .slider-ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 8px; gap: 12px; }
 
-/* переключатель вариантов (сегменты) */
+/* option switch (segments) */
 .seg2 { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--soft); border-radius: var(--r-lg); }
 :root[data-theme] body .seg2 button { border: 0; background: none; box-shadow: none; padding: 7px 14px; border-radius: var(--r-md); font-size: 13.5px; font-weight: 500; color: var(--muted); }
 :root[data-theme] body .seg2 button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
 .seg-desc { color: var(--muted); font-size: 13px; margin-top: 10px; min-height: 1.3em; }
 
-/* выключатель */
+/* toggle */
 .switch { position: relative; display: inline-block; width: 46px; height: 28px; flex: none; cursor: pointer; }
 .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .switch-knob { position: absolute; inset: 0; border-radius: var(--r-pill); background: color-mix(in srgb, var(--text) 24%, var(--card)); transition: background .18s; }
@@ -1319,16 +1319,16 @@ html { height: 100%; }
 .switch input:checked + .switch-knob::after { transform: translateX(18px); }
 .switch input:focus-visible + .switch-knob { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* числа с быстрыми значениями */
+/* numbers with quick values */
 .num-row { display: flex; align-items: center; gap: 10px; }
 .num-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .num-chips button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
-/* выбор модели: сводка в карточке */
+/* model picker: summary in a card */
 .modelpick { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .mp-info { min-width: 0; }
 .mp-name { font-weight: 600; font-size: 15px; }
-.mp-id { font-size: 12.5px; word-break: break-all; }
+.mp-id { font-size: 12.5px; overflow-wrap: anywhere; }
 .mp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .pm-badge { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: var(--r-pill); background: var(--soft); color: var(--muted); margin-left: 7px; white-space: nowrap; vertical-align: 1px; }
 .mp-chips .pm-badge { margin-left: 0; }
@@ -1336,7 +1336,7 @@ html { height: 100%; }
 .pm-badge.gold { background: var(--warn-bg); color: var(--warn); }
 .pm-badge.est { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
 
-/* окна выбора модели и провайдера */
+/* model and provider picker windows */
 .pm { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 .pm-box { position: relative; width: min(880px, 100%); max-height: min(780px, 100%); display: flex; flex-direction: column; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: 0 30px 90px rgba(0, 0, 0, .45); overflow: hidden; }
 .pm-head { padding: 24px 64px 6px 28px; }
@@ -1369,7 +1369,7 @@ html { height: 100%; }
   .pm-price { text-align: left; min-width: 0; order: 5; flex-basis: 100%; flex-direction: row; gap: 10px; flex-wrap: wrap; }
 }
 
-/* выбор темы карточками с превью */
+/* theme picker with preview cards */
 .pal-group { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 6px 0 8px; }
 .pal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 10px; margin: 0 0 16px; }
 :root[data-theme] body button.pal-card { display: flex; flex-direction: column; align-items: stretch; padding: 0; overflow: hidden; border-radius: var(--r-lg); text-align: left; font-weight: 500; }
@@ -1379,14 +1379,14 @@ html { height: 100%; }
 .pal-dots i { width: 14px; height: 14px; border-radius: 50%; display: block; }
 .pal-label { font-size: 12.5px; padding: 8px 10px; color: var(--text); }
 
-/* ответ приходит по мере написания */
+/* the answer arrives as it is being written */
 :root #result.pending.streaming > #answer-view { display: block !important; }
 :root #result.pending.streaming #wait-row { display: none !important; }
 #result.streaming #answer-view::after { content: ""; display: inline-block; width: 7px; height: 1.05em; margin-left: 3px; vertical-align: -.15em; background: currentColor; opacity: .55; animation: caret 1s steps(2) infinite; }
 @keyframes caret { 50% { opacity: 0; } }
 .msg-model { opacity: .8; }
 
-/* условие задачи: аккуратный форматированный текст */
+/* task statement: neatly formatted text */
 .tu-task { white-space: normal; line-height: 1.6; font-size: 15px; }
 .tu-task p { margin: 0 0 10px; }
 .tu-task strong { font-weight: 650; }
@@ -1403,7 +1403,7 @@ html { height: 100%; }
 :root:is([data-theme="studio"], [data-theme="studio-dark"]) .tu-task .task-label { color: var(--muted); }
 :root:is([data-theme="studio"], [data-theme="studio-dark"]) .tu-task code { background: var(--soft); }
 
-/* кнопка действий окна справа вверху: подписана, со значком и стрелкой */
+/* window actions button at the top right: labeled, with an icon and an arrow */
 :root[data-theme] body #lg-menu.win-more { width: auto; height: 32px; padding: 0 10px 0 11px !important; display: inline-flex; align-items: center;
   border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 13px; font-weight: 500; border-radius: var(--r-md); }
 :root[data-theme] body #lg-menu.win-more:hover { background: var(--soft); color: var(--text); }
@@ -1426,18 +1426,18 @@ html { height: 100%; }
 .lg-item-text span { font-size: 12.5px; color: var(--muted); }
 :root[data-theme] body .lg-item.danger, :root[data-theme] body .lg-item.danger b { color: var(--err); }
 
-/* «Чат» и «Email»: выбранный режим залит цветом, невыбранный только в рамке */
+/* "Chat" and "Email": the selected mode is filled with color, the unselected one only has a border */
 :root[data-theme] body .compose-bar .mode-btn { border: 1px solid var(--border); background: transparent; color: var(--muted); font-weight: 500; box-shadow: none; }
 :root[data-theme] body .compose-bar .mode-btn:hover { background: var(--soft); color: var(--text); }
 :root[data-theme] body .compose-bar .mode-btn.active, :root[data-theme] body .compose-bar .mode-btn.active:hover {
   background: var(--ink, var(--accent)); color: var(--on-ink, var(--accent-text)); border-color: var(--ink, var(--accent)); font-weight: 650;
   box-shadow: 0 1px 8px color-mix(in srgb, var(--ink, var(--accent)) 38%, transparent); }
 
-/* переключатели вариантов: ячейки одной ширины, ряды заполнены поровну */
+/* option switches: cells of equal width, rows filled evenly */
 .seg2.even { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); width: 100%; }
 :root[data-theme] body .seg2.even button { width: 100%; white-space: normal; text-align: center; padding: 9px 8px; line-height: 1.25; }
 
-/* ===================== v5: уведомления, проверка ответа, оценка, панели контроля ===================== */
+/* ===================== v5: notifications, answer check, rating, control panels ===================== */
 #toasts { position: fixed; left: 18px; top: 18px; z-index: 25; display: flex; flex-direction: column; gap: 10px; width: min(370px, calc(100vw - 36px)); pointer-events: none; }
 .toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 12px; padding: 12px 10px 12px 14px; border-radius: var(--r-lg); background: var(--card); color: var(--text);
   border: 1px solid var(--border); box-shadow: 0 14px 44px rgba(0, 0, 0, .38); animation: toast-in .22s ease; position: relative; box-sizing: border-box;
@@ -1453,9 +1453,9 @@ html { height: 100%; }
 .notif-item .toast-ic { width: 28px; height: 28px; }
 .notif-time { font-size: 12px; opacity: .6; margin-top: 2px; }
 .notif-empty { padding: 22px 12px; text-align: center; opacity: .6; font-size: 14px; }
-/* поверх окон (настройки, выбор модели, оценка и т.п.) уведомления не выезжают: они остаются в центре уведомлений */
+/* notifications do not slide in over windows (settings, model picker, rating, etc.): they stay in the notification center */
 body:has(.modal:not(.hidden), .tu-modal:not(.hidden), .pm:not(.hidden)) :is(#toasts, .notif-panel) { visibility: hidden; }
-/* «пипка» у уведомлений: указывает на кнопку «Уведомления», как во всплывающих окнах macOS */
+/* the notification "tail": points at the "Notifications" button, like in macOS popovers */
 #toasts[data-side] .toast.tip::before, .notif-panel[data-side]::before { content: ""; position: absolute; width: 14px; height: 14px; background: var(--card); transform: rotate(45deg); }
 #toasts[data-side="below"] { flex-direction: column-reverse; }
 #toasts[data-side="right"] .toast.tip::before, .notif-panel[data-side="right"]::before { left: -8px; top: var(--ay, 22px); border-left: 1px solid var(--border); border-bottom: 1px solid var(--border); }
@@ -1476,7 +1476,7 @@ body:has(.modal:not(.hidden), .tu-modal:not(.hidden), .pm:not(.hidden)) :is(#toa
 .u-balance.low { color: var(--err); font-weight: 600; }
 #balance-note a { color: inherit; font-weight: 600; }
 
-/* ответ: тема, оценка, проверка, перевод */
+/* answer: topic, rating, check, translation */
 .tone-chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--tc) 16%, transparent); color: color-mix(in srgb, var(--tc) 70%, var(--text)); }
 .tone-chip.angry { --tc: hsl(0 72% 50%); } .tone-chip.upset { --tc: hsl(215 60% 52%); } .tone-chip.urgent { --tc: hsl(30 90% 48%); } .tone-chip.grateful { --tc: hsl(145 55% 40%); }
 .proj-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; padding: 7px 10px; font-size: 13px; border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 10%, transparent); }
@@ -1502,7 +1502,7 @@ body:has(.modal:not(.hidden), .tu-modal:not(.hidden), .pm:not(.hidden)) :is(#toa
 .msg-sep { width: 1px; height: 16px; background: var(--border); margin: 0 6px; align-self: center; }
 .msg-assist { display: contents; }
 
-/* окно оценки */
+/* rating window */
 .fb-box { width: min(640px, 100%); }
 .fb-body { padding: 6px 28px 12px; overflow: auto; }
 .fb-label { font-weight: 600; font-size: 14px; margin: 14px 0 8px; }
@@ -1517,7 +1517,7 @@ body:has(.modal:not(.hidden), .tu-modal:not(.hidden), .pm:not(.hidden)) :is(#toa
 .fb-res.ok { background: var(--ok-bg); color: var(--ok); }
 .fb-res.warn { background: var(--warn-bg); color: var(--warn); }
 
-/* панели «Контроль» */
+/* "Control" panels */
 .psec { margin: 0 0 24px; }
 .psec-title { font-weight: 600; font-size: 16px; margin-bottom: 4px; }
 .psec-title.sub { margin-top: 18px; font-size: 14px; }
@@ -1531,8 +1531,8 @@ body:has(.modal:not(.hidden), .tu-modal:not(.hidden), .pm:not(.hidden)) :is(#toa
 .prow-title { font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .prow-sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; line-height: 1.4; }
 .prow-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
-/* ярлыки (все, чат, дата) в строках списков: левый край как у текста под ними, одна высота, без лишнего отступа */
-/* график оценок и проекты кликабельны; кнопки «Смотреть ещё» */
+/* labels (all, chat, date) in list rows: left edge aligned with the text below, one height, no extra padding */
+/* the rating chart and projects are clickable, "Show more" buttons */
 button.fb-bar { background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; position: relative; border-radius: var(--r-sm); }
 button.fb-bar:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
 button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
@@ -1565,8 +1565,8 @@ button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent
 .up-wait .muted { color: rgba(255, 255, 255, .7); }
 
 
-/* Панель действий под сообщением в стиле Claude: маленькие значки, видны только при наведении на сообщение, подсказка-плашка сразу.
-   На экранах без наведения (планшет, телефон) значки видны всегда. */
+/* Action bar under a message in the Claude style: small icons, visible only when hovering over the message, the tooltip plate appears immediately.
+   On screens without hover (tablet, phone) the icons are always visible. */
 :root[data-theme] body :is(.msg-actions, .msg-tools) button {
   position: relative; width: 28px; height: 28px; min-width: 0 !important; padding: 0 !important; display: inline-flex; align-items: center; justify-content: center;
   border-radius: var(--r-sm); color: var(--muted); font-size: 0;
@@ -1580,7 +1580,7 @@ button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent
 .msg-actions button.busy { animation: tool-busy .9s ease-in-out infinite; }
 @keyframes tool-busy { 50% { opacity: .35; } }
 .msg-actions .msg-sep { margin: 0 4px; }
-/* подсказка-плашка */
+/* tooltip plate */
 :is(.msg-actions, .msg-tools) button[data-tip]::after {
   content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 7px); transform: translateX(-50%) translateY(2px);
   width: max-content; max-width: 250px; padding: 6px 10px; border-radius: var(--r-sm); font-size: 12px; font-weight: 450; line-height: 1.35; text-align: left; white-space: normal;
@@ -1644,7 +1644,7 @@ button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent
 #tu-review.due { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 600; }
 @media (max-width: 700px) { .rp-row { grid-template-columns: 1fr; } .fb-scale button { padding: 9px 0; } }
 
-/* --- Аккаунт и доступ --- */
+/* --- --- Account and access --- --- */
 .ac-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4); }
 .ac-form { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); }
 .ac-field { display: flex; flex-direction: column; gap: var(--sp-1); font-size: 13px; color: var(--muted); }
@@ -1662,9 +1662,9 @@ button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent
 @keyframes ac-in { from { opacity: 0; transform: translateY(-6px); } }
 
 /* ===================================================================================================
-   Телефон. Поле ввода прижато к низу и поднимается над клавиатурой (высоту видимой области
-   задаёт скрипт через --app-h), шрифт полей 16px, чтобы iOS не приближала страницу при фокусе,
-   кнопки под полем: только значки в одну строку, «Отправить» справа.
+   Phone. The input field is pinned to the bottom and rises above the keyboard (the height of the visible area
+   is set by the script via --app-h), field font is 16px so that iOS does not zoom the page on focus,
+   buttons under the field: icons only, in one row, "Send" on the right.
    =================================================================================================== */
 :root[data-theme] body { height: var(--app-h, 100dvh); }
 @media (pointer: coarse), (max-width: 760px) {
@@ -1691,9 +1691,9 @@ button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent
   :root[data-theme] body .compose-bar button .spinner { margin: 0; }
   :root[data-theme] body .compose-bar .mode-btn.has-busy::after, :root[data-theme] body .compose-bar .mode-btn.has-unread::after { margin: 0 0 0 -6px; align-self: flex-start; }
   :root[data-theme] body .compose-bar .badge { font-size: 11px; white-space: nowrap; }
-  /* шапка: только сумма расхода, без строк токенов и остатка */
+  /* header: only the spend total, without the tokens and remainder rows */
   :root[data-theme] body > header #usage > .row:not(:first-child), :root[data-theme] body > header #u-balance { display: none !important; }
-  /* тренировка: кнопки значками справа от поля */
+  /* training: icon buttons to the right of the field */
   #tr-composer .trx-crow:last-child { flex-wrap: nowrap; }
   #tr-composer textarea { min-width: 0; }
   #tr-composer .trx-cbtns { width: auto !important; flex-direction: row; }
@@ -1705,9 +1705,9 @@ button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent
 }
 
 /* ===================================================================================================
-   Телефон, как мини-приложение Telegram: сверху название с засечками и расход, снизу вкладки
-   «Чат · Тикеты · Ассистент · Меню». В «Меню» все разделы. Функции те же, что на компьютере.
-   На широком экране ничего из этого не действует.
+   Phone, like a Telegram mini-app: a serif title and usage on top, tabs at the bottom
+   "Chat · Tickets · Assistant · Menu". The "Menu" holds all sections. The features are the same as on desktop.
+   None of this applies on a wide screen.
    =================================================================================================== */
 .m-only, .msheet, :root[data-theme] body > header nav #nav-menu { display: none; }
 @media (max-width: 760px) {
@@ -1732,7 +1732,7 @@ button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent
   :root[data-theme] body > header nav #nav-settings { margin-top: 0; }
   #nav-menu .m-dot { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 8px; height: 8px; padding: 0; font-size: 0; }
   :root[data-theme] body #view-answer > .composer, :root[data-theme] body .tu-box { margin-bottom: 8px; }
-  /* лист «Разделы» */
+  /* "Sections" sheet */
   .msheet { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; background: rgba(0, 0, 0, .45); animation: ms-fade .15s ease; }
   .msheet.hidden { display: none; }
   .msheet-box { width: 100%; background: var(--bg); border-radius: 22px 22px 0 0; padding: 14px 14px calc(16px + env(safe-area-inset-bottom, 0px)); animation: ms-up .22s ease; }
@@ -1744,9 +1744,9 @@ button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent
   .msheet-item.on { background: color-mix(in srgb, var(--accent) 16%, var(--bg)); }
   .msheet-item .notif-badge { position: absolute; top: 8px; right: 10px; }
   @keyframes ms-fade { from { opacity: 0; } } @keyframes ms-up { from { transform: translateY(40px); } }
-  /* уведомления выезжают над нижними вкладками на всю ширину */
+  /* notifications slide out above the bottom tabs, full width */
   #notif-panel { left: 10px !important; right: 10px !important; top: auto !important; bottom: calc(66px + env(safe-area-inset-bottom, 0px)) !important; width: auto !important; max-width: none !important; }
-  /* всплывающее уведомление на телефоне: одна маленькая «таблетка» сверху по центру, рабочую область не закрывает */
+  /* popup notification on a phone: one small "pill" at the top center that does not cover the work area */
   #toasts { left: 50% !important; right: auto !important; top: calc(env(safe-area-inset-top, 0px) + 6px) !important; bottom: auto !important;
     transform: translateX(-50%); width: max-content !important; max-width: calc(100vw - 24px) !important; flex-direction: column !important; gap: 4px; }
   #toasts .toast { align-items: center; gap: 7px; padding: 5px 6px 5px 6px; border-radius: 999px; box-shadow: 0 4px 16px rgba(0, 0, 0, .18); }
@@ -1759,18 +1759,18 @@ button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent
   #toasts .toast.out { transform: translateY(-6px); margin-bottom: -4px; }
 }
 
-/* телефон: без масштабирования, двойной тап не приближает страницу */
+/* phone: no scaling; double-tap does not zoom the page */
 html, body { touch-action: manipulation; }
 
-/* приложение с экрана «Домой»: страница идёт под строку состояния iPhone, поэтому сверху отступ на её высоту
-   (в обычном Safari он нулевой) */
+/* Home Screen app: the page runs under the iPhone status bar, so there is a top padding equal to its height
+   (it is zero in regular Safari) */
 @media (max-width: 760px) {
   :root[data-theme] body { padding-top: env(safe-area-inset-top, 0px); }
 }
 
 /* ===================================================================================================
-   Телефон: оболочка приложения. Страница закреплена на весь экран, низ плавно едет вместе с клавиатурой
-   (--kb задаёт static/common/keyboard.js), нижние вкладки компактные, у всего мягкие переходы.
+   Phone: the app shell. The page is pinned to the full screen, the bottom moves smoothly with the keyboard
+   (--kb is set by static/common/keyboard.js), the bottom tabs are compact, everything has soft transitions.
    =================================================================================================== */
 @media (max-width: 760px) {
   html { background: var(--bg); }
@@ -1784,7 +1784,7 @@ html, body { touch-action: manipulation; }
   :root[data-theme] body > header nav { padding-bottom: max(6px, calc(env(safe-area-inset-bottom, 0px) - 12px)); }
   :root[data-theme] body #view-answer > .composer, :root[data-theme] body .tu-box, :root[data-theme] body #tr-composer { transition: margin .34s cubic-bezier(.2, .9, .25, 1); }
 
-  /* переходы: раздел появляется мягко, кнопки отвечают на нажатие, окна выезжают снизу */
+  /* transitions: a section appears softly, buttons respond to taps, windows slide up from the bottom */
   :root[data-theme] body > main > section:not(.hidden) { animation: m-view .26s cubic-bezier(.2, .8, .2, 1) both; }
   @keyframes m-view { from { opacity: 0; transform: translateY(8px); } }
   :root[data-theme] body button { transition: transform .14s ease, background-color .18s ease, color .18s ease, opacity .18s ease; }
@@ -1797,12 +1797,12 @@ html, body { touch-action: manipulation; }
   .pm .pm-box { width: 100% !important; max-width: none !important; max-height: 88vh; border-radius: 22px 22px 0 0 !important; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important; }
   :root[data-theme] body :is(.conv, .tu-list, .trx-list, .list, .m-scroll) { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 
-  /* сообщения: кнопки под ответом убраны, действия по удержанию (лист снизу) */
+  /* messages: buttons under the answer are removed, actions on long press (bottom sheet) */
   :root[data-theme] body :is(#result .msg-actions, .lg-entry .msg-tools) { display: none !important; }
   :root[data-theme] body :is(.conv .answer, .conv .user-bubble, .tu-msg) { transition: transform .18s ease, filter .18s ease; -webkit-touch-callout: none; }
   .m-pressed { transform: scale(.97); filter: brightness(1.08); }
 
-  /* окна чата: одна кнопка-список вместо ряда вкладок */
+  /* chat windows: one list button instead of a row of tabs */
   :root[data-theme] body .win-tabs.m-hidden { display: none !important; }
   .m-pick { display: inline-flex !important; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; max-width: 60%; height: 34px; padding: 0 12px; border: 0; border-radius: 12px;
     background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font-size: 14px; font-weight: 600; }
@@ -1810,7 +1810,7 @@ html, body { touch-action: manipulation; }
   .m-pick::after { content: ""; flex: none; width: 7px; height: 7px; margin-left: auto; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg) translate(-2px, -2px); }
   .m-pick .m-count { flex: none; font-size: 11px; font-weight: 700; color: var(--muted); }
 
-  /* общий лист снизу: заголовок, разделы со строками */
+  /* shared bottom sheet: title, sections with rows */
   .msheet-sec { margin-top: 10px; }
   .msheet-sec-t { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); padding: 0 6px 6px; }
   .msheet-list { display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: color-mix(in srgb, var(--text) 6%, var(--bg)); }
@@ -1836,7 +1836,7 @@ html, body { touch-action: manipulation; }
   .msheet.closing .msheet-box { animation: m-sheet .2s ease reverse both; }
 }
 
-/* --- телефон: настройки как полноэкранная страница приложения --- */
+/* --- --- phone: settings as a full-screen app page --- --- */
 @media (max-width: 760px) {
   :root[data-theme] #modal { padding: 0; align-items: stretch; background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
   :root[data-theme] #modal .modal-box { width: 100%; height: 100%; max-height: none; margin: 0; border: 0; border-radius: 0 !important; box-shadow: none; flex-direction: column; background: var(--bg); }
@@ -1860,11 +1860,11 @@ html, body { touch-action: manipulation; }
     border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 12px; }
   :root[data-theme] #modal .sc :is(input, select) { background: color-mix(in srgb, var(--text) 4%, var(--bg)); }
   :root[data-theme] #modal :is(input[type=checkbox], input[type=radio]) { width: auto; min-height: 0; }
-  /* все поля на телефоне шрифтом 16px: iOS не приближает страницу при фокусе */
+  /* all fields on a phone use a 16px font: iOS does not zoom the page on focus */
   :root[data-theme] body :is(input, select, textarea) { font-size: max(16px, 1em); }
 }
 
-/* --- ключи доступа (passkey) в настройках аккаунта --- */
+/* --- --- passkeys in the account settings --- --- */
 .pk-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
 .pk-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); }
 .pk-row::before { width: 20px; height: 20px; color: var(--accent); flex: none; margin: 0 !important; }
@@ -1874,28 +1874,28 @@ html, body { touch-action: manipulation; }
 .pk-del:hover { color: var(--err); background: color-mix(in srgb, var(--err) 10%, transparent); }
 .pk-del::before { margin: 0 !important; }
 
-/* приложение с экрана «Домой» на iPhone: высота по экрану (--app-full из keyboard.js), без пустой полосы снизу */
+/* Home Screen app on iPhone: height from the screen (--app-full from keyboard.js), no empty strip at the bottom */
 @media (max-width: 760px) {
   :root.ios-app { min-height: var(--app-full, 100%); }
   :root.ios-app[data-theme] body { bottom: auto; height: calc(var(--app-full, 100dvh) - var(--kb, 0px)) !important;
     transition: height .34s cubic-bezier(.2, .9, .25, 1); }
 }
 
-/* --- телефон: кнопки не слипаются --- */
+/* --- --- phone: buttons do not stick together --- --- */
 @media (max-width: 760px) {
-  /* лист действий: каждая строка отдельной карточкой с промежутком */
+  /* action sheet: each row is a separate card with a gap */
   :root[data-theme] body .msheet-list:not(.msheet-grid) { gap: 8px; background: none; border-radius: 0; overflow: visible; }
   :root[data-theme] body .msheet-list:not(.msheet-grid) .msheet-row { min-height: 52px; border-radius: 16px; background: color-mix(in srgb, var(--text) 7%, var(--bg)); }
   :root[data-theme] body .msheet-list .msheet-row + .msheet-row { border-top: 0; }
   :root[data-theme] body .msheet-sec { margin-bottom: 14px; }
   :root[data-theme] body .msheet-grid { gap: 10px; }
   :root[data-theme] body .msheet-cancel { margin-top: 6px; }
-  /* везде, где кнопки стоят рядом и промежуток не задан: 8px */
+  /* wherever buttons stand side by side and no gap is set: 8px */
   :root[data-theme] body :where(div, footer, section, form, header, span):has(> button + button) { gap: 8px; }
   :root[data-theme] body .compose-bar > .row:first-child { gap: 8px; }
 }
 
-/* --- телефон: без шапки «AI-Support», расход значком в верхнем ряду --- */
+/* --- --- phone: no "AI-Support" header, usage as an icon in the top row --- --- */
 @media (max-width: 760px) {
   :root[data-theme] body > header h1, :root[data-theme] body > header #usage { display: none !important; }
   :root[data-theme] body { grid-template-rows: 0 minmax(0, 1fr) auto; padding-top: max(env(safe-area-inset-top, 0px), 6px); }
@@ -1925,19 +1925,19 @@ html, body { touch-action: manipulation; }
   :root[data-theme] body .win-bar .win-project { width: 86px; }
 }
 @media (max-width: 760px) {
-  /* строка с названием раздела не нужна: оно уже подписано на нижней вкладке (у «Обучения» остаются его вкладки) */
+  /* the section title row is not needed: it is already labeled on the bottom tab ("Training" keeps its tabs) */
   :root[data-theme] body #topbar:not([data-view="tutor"]) { display: none !important; }
 }
 
-/* --- кнопки без подписи в верхней строке: аккуратные квадраты 34×34, а не толстые таблетки --- */
+/* --- --- buttons without a label in the top row: neat 34×34 squares, not thick pills --- --- */
 
-/* кнопка удаления ключа входа: круглая, ровно по центру */
+/* login key delete button: round, exactly centered */
 :root[data-theme] body .pk-del { width: 34px; height: 34px; min-width: 34px; padding: 0; margin: 0; border-radius: 50%; background: none; display: grid; place-items: center; flex: none; }
 :root[data-theme] body .pk-del:hover { background: color-mix(in srgb, var(--err) 12%, transparent); }
 :root[data-theme] body .pk-row { padding: 10px 10px 10px 14px; }
 button.danger-fill, :root[data-theme] body button.danger-fill { background: var(--err); color: #fff; }
 
-/* --- ровные отступы в настройках (компьютер и телефон) --- */
+/* --- --- even paddings in the settings (desktop and phone) --- --- */
 :root[data-theme] body button.fb-bar { padding: 4px 0 6px; min-width: 0; border-radius: 10px; background: none; }
 :root[data-theme] body .fb-bars { min-width: 0; max-width: 100%; }
 :root[data-theme] body .fb-top { margin-right: 0; }
@@ -1948,16 +1948,16 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
 :root[data-theme] body .btn-link { min-height: 40px; padding: 0 18px; border: 0; border-radius: var(--r-pill, 999px); background: var(--soft); font-weight: 500; }
 :root[data-theme] body .ac-inv { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 :root[data-theme] body .ac-inv input { flex: 1 1 200px; min-width: 0; }
-/* журналы: окно с прокруткой, записи подгружаются при прокрутке */
+/* logs: a scrolling window, entries are loaded while scrolling */
 .ac-log-lazy { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
 .ac-log-end { padding: 8px 2px; font-size: 12px; color: var(--muted); }
 .ac-log-end:empty { padding: 0; }
 
-/* кнопки разбора правил: в своей строке с промежутками (только эта карточка) */
+/* rule analysis buttons: in their own row with gaps (this card only) */
 .sc-ctl.rv-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .sc-ctl.rv-ctl > .up-result { flex-basis: 100%; }
 
-/* --- верхняя строка (компьютер): вкладки, проект и значки одной высоты 30px, одно скругление --- */
+/* --- --- top row (desktop): tabs, project and icons of the same 30px height, one corner radius --- --- */
 @media (min-width: 761px) {
   :root[data-theme] body :is(#win-bar, #tu-bar, #as-bar) :is(.win-tab, .dd-btn) { height: 30px; min-height: 30px; border-radius: 8px; box-sizing: border-box; }
   :root[data-theme] body #side-btn { width: 30px; height: 30px; min-width: 30px; min-height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
@@ -1966,19 +1966,19 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
   :root[data-theme] body .win-more::before { width: 16px; height: 16px; }
 }
 
-/* телефон: низ поднимается сразу, вместе с клавиатурой, без своей анимации. С анимацией iOS успевала сдвинуть страницу
-   к полю (весь интерфейс прыгал), а переписка подстраивалась каждый кадр (элементы дёргались). */
+/* phone: the bottom rises immediately, together with the keyboard, without its own animation. With an animation iOS managed to scroll the page
+   to the field (the whole interface jumped), and the conversation readjusted every frame (elements jerked). */
 @media (max-width: 760px) {
   :root[data-theme] body, :root.ios-app[data-theme] body { transition: none !important; }
   :root[data-theme] body #view-answer > .composer, :root[data-theme] body .tu-box, :root[data-theme] body #tr-composer { transition: none !important; }
 }
-/* крестик «Закрыть» в настройках на телефоне: знак ровно по центру круга */
+/* "Close" cross in the settings on a phone: the sign exactly at the center of the circle */
 @media (max-width: 760px) {
   :root[data-theme] #modal .modal-close { padding: 0 !important; display: grid !important; place-items: center; line-height: 1; text-align: center; font-size: 15px; }
 }
 
-/* --- телефон: строки списков (копии, правила, пользователи, сессии). Текст на всю ширину, кнопки рядом под ним,
-   без сжатия текста в столбик и без вылезания кнопок за край --- */
+/* --- phone: list rows (copies, rules, users, sessions). Text at full width, buttons next to each other under it,
+   without squeezing the text into a column and without buttons overflowing the edge --- */
 @media (max-width: 760px) {
   :root[data-theme] body .prow { flex-wrap: wrap; align-items: flex-start; gap: 10px; padding: 12px; }
   :root[data-theme] body .prow > .prow-main { flex: 1 1 100%; min-width: 0; }
@@ -1986,28 +1986,28 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
   :root[data-theme] body .prow > button, :root[data-theme] body .prow-tags > button { flex-direction: row; white-space: nowrap; min-height: 38px; padding: 0 14px; }
   :root[data-theme] body .prow-tags { gap: 8px; }
   :root[data-theme] body .prow-title, :root[data-theme] body .prow-sub { overflow-wrap: anywhere; word-break: normal; }
-  /* карточки настроек: подпись и описание сверху на всю ширину, управление под ними */
+  /* settings cards: label and description on top at full width, the control below them */
   :root[data-theme] #modal .sc, :root[data-theme] #modal .sc.side { flex-wrap: nowrap; }
   :root[data-theme] #modal .sc > .sc-body { flex: 1 1 0; min-width: 0; }
-  :root[data-theme] #modal .sc > .sc-side { flex: none; margin-left: 4px; align-self: center; }   /* тумблер справа от заголовка */
+  :root[data-theme] #modal .sc > .sc-side { flex: none; margin-left: 4px; align-self: center; }   /* switch to the right of the title */
   :root[data-theme] #modal .seg2.even { --cols: 2 !important; }
   :root[data-theme] #modal .sc-ctl, :root[data-theme] #modal .ctl-col { max-width: 100%; }
   :root[data-theme] #modal .sc-ctl > *, :root[data-theme] #modal .ctl-col > * { max-width: 100%; }
 }
 
-/* «Поиск в интернете» в поле ввода: круглая кнопка-значок как «Скриншот», включённая подсвечена */
+/* "Web search" in the input field: a round icon button like "Screenshot", highlighted when on */
 #web-btn, #think-btn { min-width: 40px; justify-content: center; }
 #web-btn::before, #think-btn::before { margin-right: 0 !important; }
 :root[data-theme] body #think-btn.on, :root[data-theme] body #web-btn.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
 
-/* быстрые пометки над полем ввода */
+/* quick notes above the input field */
 .note-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 :root[data-theme] body .note-chip { padding: 4px 12px; min-height: 0; height: 28px; border-radius: var(--r-pill); font-size: 12.5px; line-height: 1;
   background: var(--soft); color: var(--muted); border: 0; box-shadow: none; display: inline-flex; align-items: center; }
 :root[data-theme] body .note-chip:hover { color: var(--fg, inherit); background: color-mix(in srgb, var(--accent) 14%, var(--soft)); }
 @media (max-width: 760px) { .note-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .note-chips::-webkit-scrollbar { display: none; } :root[data-theme] body .note-chip { flex: none; } }
 
-/* проверка качества */
+/* quality check */
 .qa-ok { color: var(--ok); }
 .qa-bad { color: var(--warn); }
 .qa-ans { margin-top: 6px; }
@@ -2016,10 +2016,10 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
 .qa-form { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
 .qa-form select { max-width: 260px; }
 
-/* 👍/👎 под ответом: нажатая кнопка подсвечена, как в чатах ИИ */
+/* 👍/👎 under the answer: the pressed button is highlighted, like in AI chats */
 :root[data-theme] body .thumb-btn.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 :root[data-theme] body #dislike.on, :root[data-theme] body .thumb-btn[data-ic="thumbs-down"].on { color: var(--danger, #e5484d); background: color-mix(in srgb, var(--danger, #e5484d) 16%, transparent); }
-/* «Что не так?»: причины-чипы */
+/* "What is wrong?": reason chips */
 .fb-reasons { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 12px; }
 :root[data-theme] body .fb-reason { height: 32px; padding: 0 14px; font-size: 13px; }
 :root[data-theme] body .fb-reason[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--soft)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
@@ -2027,8 +2027,8 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
 #fb-result .fb-res { flex: 1 1 100%; }
 
 /* ===================================================================================================
-   Компьютер (≥761px): узкая полоса значков разделов слева, рядом «Очередь диалогов» — окна чата списком.
-   Окна и расход переносит скрипт (queueLayout, класс body.q-on). Телефон не меняется: там #queue скрыт.
+   Desktop (≥761px): a narrow strip of section icons on the left, next to it the "Dialog queue" with chat windows as a list.
+   The script moves the windows and usage (queueLayout, class body.q-on). The phone is unchanged: #queue is hidden there.
    =================================================================================================== */
 #queue, .q-sub { display: none; }
 @media (min-width: 761px) {
@@ -2036,12 +2036,12 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
   :root[data-theme] body.q-on > header { grid-column: 1; grid-row: 1; display: flex !important; }
   :root[data-theme] body.q-on > #queue { grid-column: 2; grid-row: 1; }
   :root[data-theme] body.q-on > main { grid-column: 3; grid-row: 1; }
-  /* вне «Чата» и при скрытой панели (кнопка слева в полосе) списка нет, полоса значков остаётся */
+  /* outside "Chat" and when the panel is hidden (the button on the left of the bar) there is no list, the icon strip remains */
   :root[data-theme] body.q-on:is(.off-chat, .side-off) { grid-template-columns: var(--rail) minmax(0, 1fr); }
   :root[data-theme] body.q-on:is(.off-chat, .side-off) > #queue { display: none !important; }
   :root[data-theme] body.q-on:is(.off-chat, .side-off) > main { grid-column: 2; }
 
-  /* --- полоса значков --- */
+  /* --- --- icon strip --- --- */
   :root[data-theme] body.q-on > header { align-items: center; gap: 10px; padding: 14px 0 14px; }
   :root[data-theme] body.q-on > header h1 {
     display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; margin: 0 0 6px; box-sizing: border-box;
@@ -2063,7 +2063,7 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
     position: absolute; top: 1px; right: 0; margin: 0; min-width: 16px; padding: 0 4px; font-size: 10px; line-height: 16px;
   }
 
-  /* --- панель «Очередь диалогов» --- */
+  /* --- --- "Dialog queue" panel --- --- */
   :root[data-theme] body.q-on > #queue {
     display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
     background: color-mix(in srgb, var(--text) 2%, var(--bg)); border-right: 1px solid var(--border);
@@ -2075,7 +2075,7 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
   #queue .q-slot { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 10px; scrollbar-width: thin; }
   #queue .q-foot { flex: none; padding: 10px; }
 
-  /* список окон */
+  /* window list */
   :root[data-theme] body #queue #lg-chats.win-tabs { display: flex !important; flex-direction: column; align-items: stretch; gap: 4px; overflow: visible; padding: 0; height: auto; }
   :root[data-theme] body #queue #lg-chats .win-item { position: relative; display: block; width: 100%; min-width: 0; }
   :root[data-theme] body #queue #lg-chats .win-item .tab.win-tab {
@@ -2089,38 +2089,40 @@ button.danger-fill, :root[data-theme] body button.danger-fill { background: var(
     background: var(--bg); border-color: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,.05);
   }
   :root[data-theme] body #queue .q-t { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* окно с контекстом диалога: зелёная точка справа (при наведении на её месте крестик) */
+  /* window with dialog context: a green dot on the right (on hover a cross takes its place) */
   :root[data-theme] body #queue #lg-chats .win-item.ctx .tab::after { position: absolute; top: auto; bottom: 14px; right: 15px; content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
   :root[data-theme] body #queue #lg-chats .win-item.ctx:hover .tab::after { opacity: 0; }
-  /* идёт ответ / есть непрочитанный ответ: значок справа сверху */
+  /* a reply is in progress / there is an unread reply: an icon at the top right */
   :root[data-theme] body #queue #lg-chats .win-item:is(.busy, .unread) .tab::before { position: absolute; top: 13px; right: 13px; margin: 0; }
   :root[data-theme] body #queue #lg-chats .win-item:is(.busy, .unread):hover .tab::before { opacity: 0; }
   :root[data-theme] body #queue .q-sub { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 400; color: var(--muted); }
-  /* крестик: виден при наведении на окно */
+  /* cross: visible when hovering over the window */
   :root[data-theme] body #queue #lg-chats .win-x {
     position: absolute; top: 50%; right: 8px; left: auto; transform: translateY(-50%); width: 22px; height: 22px; display: grid; place-items: center;
     padding: 0; margin: 0; border-radius: 6px; font-size: 16px; line-height: 1; color: var(--muted); background: none; opacity: 0; pointer-events: none;
   }
   :root[data-theme] body #queue #lg-chats .win-item:hover .win-x { opacity: 1; pointer-events: auto; }
   :root[data-theme] body #queue #lg-chats .win-x:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
-  /* «+»: строка «Новый диалог» вверху списка */
+  /* "+": the "New dialog" row at the top of the list */
   :root[data-theme] body #queue #lg-chats .win-add {
     order: -1; display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; max-width: none; height: 36px; box-sizing: border-box;
     padding: 0 12px !important; margin: 0 0 6px; border: 1px dashed var(--border); border-radius: 10px; background: none;
     font-size: 18px; font-weight: 500; line-height: 1; color: var(--muted);
   }
-  :root[data-theme] body #queue #lg-chats .win-add::after { content: "Новый диалог"; font-size: 13.5px; }
+  :root[data-theme] body #queue #lg-chats .win-add::after { content: "New dialog"; font-size: 13.5px; }
+  /* Russian label ("New dialog") kept as CSS escapes */
+  :root[data-theme]:lang(ru) body #queue #lg-chats .win-add::after { content: "\041D\043E\0432\044B\0439  \0434\0438\0430\043B\043E\0433"; }
   :root[data-theme] body #queue #lg-chats .win-add:hover { color: var(--text); border-color: color-mix(in srgb, var(--text) 25%, transparent); background: color-mix(in srgb, var(--text) 4%, transparent); }
   :root[data-theme] body #queue #lg-chats .win-edit { width: 100%; box-sizing: border-box; height: 40px; }
 
-  /* расход: карточка внизу панели */
+  /* usage: a card at the bottom of the panel */
   :root[data-theme] body #queue #usage { display: block; margin: 0; min-width: 0; padding: 11px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); font-size: 12px; color: var(--muted); }
   :root[data-theme] body #queue #usage .bar { height: 3px; }
 
-  /* верхняя полоса чата без вкладок: кнопки окна прижаты вправо */
+  /* top chat bar without tabs: the window buttons are pushed to the right */
 }
 
-/* подпись автора: внизу «Очереди диалогов» (компьютер) и внизу меню настроек (телефон и компьютер) */
+/* author credit: at the bottom of the "Dialog queue" (desktop) and at the bottom of the settings menu (phone and desktop) */
 .made-by { display: block; flex: none; padding: 0 12px 10px; font-size: 11.5px; font-weight: 500; color: var(--muted); text-decoration: none; text-align: center; letter-spacing: .02em; }
 .made-by:hover { color: var(--accent); text-decoration: underline; }
 #m-nav + .m-made-by { margin-top: auto; padding: 12px; }

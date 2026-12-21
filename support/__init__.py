@@ -1,1 +1,1 @@
-"""Ответы клиентам: сборка запроса к модели, поиск по базе знаний, кэш ответов, окна чата, тикеты."""
+"""Customer replies: building the model request, knowledge-base search, answer cache, chat windows, tickets."""

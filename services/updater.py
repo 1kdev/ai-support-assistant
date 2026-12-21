@@ -1,20 +1,20 @@
-"""Обновление программы из архива (.zip) прямо из интерфейса: «Настройки → Обновление».
+"""Program update from an archive (.zip) right from the UI: "Settings -> Update".
 
-Как это работает:
-1. Вы выбираете архив с обновлением (или даёте ссылку на него). Сайт ничего не меняет, а показывает список: какие файлы новые,
-   какие изменятся, есть ли ошибки. Все .py-файлы перед установкой проверяются на синтаксис: сломанное обновление не поставится.
-2. «Установить»: перед заменой старые версии файлов складываются в backups/code-ГГГГММДД-ЧЧММСС.zip (есть «Откатить»),
-   файлы заменяются, и сайт сам перезапускается. Страница обновляется, когда он вернётся (около 3-5 секунд).
+How it works:
+1. You choose an archive with the update (or give a link to it). The site changes nothing yet, it shows a list: which files are new,
+   which will change, whether there are errors. All .py files are syntax-checked before installing: a broken update will not be installed.
+2. "Install": before replacing, the old versions of the files are put into backups/code-YYYYMMDD-HHMMSS.zip (there is a "Roll back"),
+   the files are replaced and the site restarts itself. The page refreshes when it is back (about 3-5 seconds).
 
-Что обновление может менять: app.py, папки services/, support/, study/, templates/, bot/, tools/ и README.md.
-Что обновление не трогает НИКОГДА: data/ (кэш, история, настройки), rules/, kb/, examples/, scripts/ (ваши тексты), .env, backups/.
-config.py не заменяется целиком: из нового config.py добавляются только отсутствующие у вас настройки, а значения, которые обновление
-просит изменить, перечислены в update.json (раздел "config").
+What an update may change: app.py, the services/, support/, study/, templates/, bot/, tools/ folders and README.md.
+What an update NEVER touches: data/ (cache, history, settings), rules/, kb/, examples/, scripts/ (your texts), .env, backups/.
+config.py is not replaced as a whole: only settings you do not have yet are added from the new config.py, and the values the update
+asks to change are listed in update.json (the "config" section).
 
-Источники архива: файл, который вы перетащили; ссылка (UPDATE_URL); репозиторий GitHub (UPDATE_REPO, UPDATE_BRANCH, ключ UPDATE_GITHUB_TOKEN в .env).
-Из GitHub сайт сам видит, что вышла новая версия (сравнение с последним установленным коммитом), показывает, что изменится, и ставит по кнопке.
+Archive sources: a file you dragged in; a link (UPDATE_URL); a GitHub repository (UPDATE_REPO, UPDATE_BRANCH, key UPDATE_GITHUB_TOKEN in .env).
+From GitHub the site itself sees that a new version is out (compared with the last installed commit), shows what will change and installs on a button press.
 
-В архиве может лежать update.json: {"version": "2026-11-18-1", "notes": "что нового", "config": {"SCRIPTS_TOP": 10}}.
+The archive may contain update.json: {"version": "2026-11-18-1", "notes": "what is new", "config": {"SCRIPTS_TOP": 10}}.
 """
 import ast
 import hashlib
@@ -34,13 +34,14 @@ import zipfile
 from datetime import datetime
 
 import config
+from services.i18n import tr
 
 CODE_DIRS = ("services", "support", "study", "templates", "bot", "tools", "auth", "static")
 CODE_FILES = ("app.py", "README.md", "manage.py", "requirements.txt")
 ALLOWED_EXT = (".py", ".html", ".js", ".css", ".md", ".txt", ".svg")
 MAX_ZIP = 25 * 1024 * 1024
-MAX_ENTRIES = 5000                     # файлов в архиве
-MAX_UNCOMPRESSED = 200 * 1024 * 1024   # суммарный размер после распаковки (защита от zip-бомбы)
+MAX_ENTRIES = 5000                     # files in the archive
+MAX_UNCOMPRESSED = 200 * 1024 * 1024   # total size after unpacking (zip bomb protection)
 MAX_MANIFEST = 1024 * 1024
 STATE_FILE = config.DATA_DIR / "update_state.json"
 PENDING_FILE = config.DATA_DIR / "update_pending.zip"
@@ -52,7 +53,7 @@ class UpdateError(Exception):
     pass
 
 
-# ---------- состояние ----------
+# ---------- state ----------
 
 def _state():
     try:
@@ -72,8 +73,15 @@ def _save_state(data):
     os.replace(tmp, STATE_FILE)
 
 
+def _version_label(v):
+    """Display form of a stored version; "restored backup NAME" is stored in English and translated here."""
+    if isinstance(v, str) and v.startswith("restored backup "):
+        return tr("restored backup {name}", name=v[len("restored backup "):])
+    return v
+
+
 def backups():
-    """Копии кода перед обновлениями, новые первыми: [{"name", "t", "size"}]."""
+    """Code backups made before updates, newest first: [{"name", "t", "size"}]."""
     root = config.BACKUP_DIR
     rows = []
     if root.exists():
@@ -89,17 +97,17 @@ def state():
         from services.version import VERSION
     except ImportError:
         VERSION = ""
-    return {"code_version": VERSION, "version": VERSION or s.get("version") or "не указана", "applied": s.get("applied"), "notes": s.get("notes", ""),
+    return {"code_version": VERSION, "version": VERSION or _version_label(s.get("version")) or tr("not specified"), "applied": s.get("applied"), "notes": s.get("notes", ""),
             "url": getattr(config, "UPDATE_URL", "") or "", "backups": backups()[:5], "restart_ok": os.name != "nt",
             "repo": getattr(config, "UPDATE_REPO", "") or "", "branch": getattr(config, "UPDATE_BRANCH", "") or "main",
             "token_set": bool(getattr(config, "UPDATE_TOKEN", "")), "commit": (s.get("commit") or "")[:7],
             "auto": bool(getattr(config, "UPDATE_AUTO", False))}
 
 
-# ---------- разбор архива ----------
+# ---------- archive analysis ----------
 
 def _safe_path(name):
-    """Путь внутри проекта или None, если файл обновлению менять нельзя."""
+    """A path inside the project, or None if the update is not allowed to change the file."""
     name = name.replace("\\", "/").lstrip("/")
     if not name or name.endswith("/") or ".." in name.split("/") or ":" in name.split("/")[0]:
         return None
@@ -114,7 +122,7 @@ def _safe_path(name):
 
 
 def _strip_root(names):
-    """Архив с GitHub кладёт всё в одну папку («репозиторий-main/»): её убираем."""
+    """A GitHub archive puts everything into one folder ("repository-main/"): we strip it."""
     tops = {n.replace("\\", "/").split("/", 1)[0] for n in names if "/" in n.replace("\\", "/")}
     flat = [n for n in names if "/" not in n.replace("\\", "/") and not n.endswith("/")]
     if len(tops) == 1 and not flat:
@@ -128,10 +136,10 @@ def _read_zip(data):
     try:
         z = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
-        raise UpdateError("Это не zip-архив или файл повреждён.")
+        raise UpdateError(tr("This is not a zip archive or the file is corrupted."))
     infos = z.infolist()
     if len(infos) > MAX_ENTRIES or sum(i.file_size for i in infos) > MAX_UNCOMPRESSED:
-        raise UpdateError("Архив слишком большой после распаковки.")
+        raise UpdateError(tr("The archive is too large after unpacking."))
     names = [i.filename for i in z.infolist() if not i.is_dir()]
     root = _strip_root(names)
     files, manifest = {}, {}
@@ -152,9 +160,9 @@ def _read_zip(data):
         safe = _safe_path(rel)
         if safe and info.file_size <= 8 * 1024 * 1024:
             try:
-                files[safe] = z.read(info)          # при чтении проверяется и CRC файла
+                files[safe] = z.read(info)          # the file CRC is checked on reading as well
             except (zipfile.BadZipFile, OSError):
-                raise UpdateError("Архив повреждён: скачайте его ещё раз.")
+                raise UpdateError(tr("The archive is corrupted: download it again."))
     return files, manifest if isinstance(manifest, dict) else {}
 
 
@@ -163,7 +171,7 @@ def _sha(data):
 
 
 def _config_changes(new_text, manifest):
-    """Что изменится в config.py: настройки, которых у вас нет (добавятся), и значения из update.json (заменятся)."""
+    """What will change in config.py: settings you do not have (will be added) and values from update.json (will be replaced)."""
     path = config.BASE_DIR / "config.py"
     cur_text = path.read_text(encoding="utf-8")
     cur_names, cur_values = set(), {}
@@ -183,7 +191,7 @@ def _config_changes(new_text, manifest):
             if name not in cur_names:
                 adds.append((name, "\n".join(lines[node.lineno - 1:node.end_lineno])))
     sets = {k: v for k, v in (manifest.get("config") or {}).items()
-            if re.fullmatch(r"[A-Z][A-Z0-9_]*", str(k)) and isinstance(v, (int, float, str, bool)) and k in cur_names and cur_values.get(k) != v}   # только то, что отличается
+            if re.fullmatch(r"[A-Z][A-Z0-9_]*", str(k)) and isinstance(v, (int, float, str, bool)) and k in cur_names and cur_values.get(k) != v}   # only what differs
     return adds, sets
 
 
@@ -191,13 +199,13 @@ PENDING_META = config.DATA_DIR / "update_pending.json"
 
 
 def inspect(data, commit=None):
-    """Разбирает архив, ничего не меняя. Возвращает описание для показа и сохраняет архив для установки.
-    commit: номер коммита GitHub, из которого собран архив (запоминается как установленная версия после установки)."""
+    """Analyses the archive without changing anything. Returns a description to show and saves the archive for installing.
+    commit: the GitHub commit the archive was built from (remembered as the installed version after installing)."""
     if len(data) > MAX_ZIP:
-        raise UpdateError("Архив слишком большой для обновления кода (больше 25 МБ).")
+        raise UpdateError(tr("The archive is too large for a code update (over 25 MB)."))
     files, manifest = _read_zip(data)
     if not files:
-        raise UpdateError("В архиве нет файлов программы (app.py, services/, support/, templates/ и т.п.).")
+        raise UpdateError(tr("The archive has no program files (app.py, services/, support/, templates/ etc.)."))
     rows, errors = [], []
     for rel in sorted(files):
         blob = files[rel]
@@ -205,23 +213,23 @@ def inspect(data, commit=None):
             try:
                 compile(blob, rel, "exec")
             except SyntaxError as e:
-                errors.append(f"{rel}: синтаксическая ошибка, строка {e.lineno}")
+                errors.append(tr("{path}: syntax error, line {line}", path=rel, line=e.lineno))
         target = config.BASE_DIR / rel
         if rel == "config.py":
             try:
                 adds, sets = _config_changes(blob.decode("utf-8"), manifest)
             except (SyntaxError, UnicodeDecodeError, OSError):
-                errors.append("config.py: не удалось разобрать")
+                errors.append(tr("config.py: could not be parsed"))
                 continue
             if adds or sets:
-                rows.append({"path": "config.py", "status": "changed", "note": "добавится настроек: %d, значений поменяется: %d" % (len(adds), len(sets))})
+                rows.append({"path": "config.py", "status": "changed", "note": tr("settings to be added: {added}, values to be changed: {changed}", added=len(adds), changed=len(sets))})
             continue
         if not target.exists():
             rows.append({"path": rel, "status": "new", "size": len(blob)})
         elif _sha(target.read_bytes()) != _sha(blob):
             rows.append({"path": rel, "status": "changed", "size": len(blob)})
     if errors:
-        raise UpdateError("Обновление не установится, в нём ошибки:\n" + "\n".join(errors))
+        raise UpdateError(tr("The update cannot be installed, it has errors:") + "\n" + "\n".join(errors))
     with _lock:
         config.DATA_DIR.mkdir(exist_ok=True)
         PENDING_FILE.write_bytes(data)
@@ -239,9 +247,9 @@ def _gh(path, accept="application/vnd.github+json", limit=MAX_ZIP + 1):
     repo = (getattr(config, "UPDATE_REPO", "") or "").strip()
     token = (getattr(config, "UPDATE_TOKEN", "") or "").strip()
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
-        raise UpdateError("Укажите репозиторий в виде ИМЯ/РЕПО (например, 1kdev/AI-Support).")
+        raise UpdateError(tr("Specify the repository as NAME/REPO (for example, 1kdev/AI-Support)."))
     if not token:
-        raise UpdateError("Не задан ключ GitHub: вставьте его в «Настройки → Обновление».")
+        raise UpdateError(tr("The GitHub key is not set: paste it in Settings -> Update."))
     req = urllib.request.Request("https://api.github.com/repos/" + repo + path,
                                  headers={"Authorization": "Bearer " + token, "Accept": accept, "User-Agent": "AI-Support-updater",
                                           "X-GitHub-Api-Version": "2022-11-28"})
@@ -250,16 +258,16 @@ def _gh(path, accept="application/vnd.github+json", limit=MAX_ZIP + 1):
             return r.read(limit)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
-            raise UpdateError("GitHub не принял ключ (ошибка %d): проверьте ключ и срок его действия." % e.code)
+            raise UpdateError(tr("GitHub did not accept the key (error {code}): check the key and its expiry date.", code=e.code))
         if e.code == 404:
-            raise UpdateError("Репозиторий или ветка не найдены. Проверьте название и права ключа на этот репозиторий.")
-        raise UpdateError("GitHub ответил ошибкой %d." % e.code)
+            raise UpdateError(tr("Repository or branch not found. Check the name and the key permissions for this repository."))
+        raise UpdateError(tr("GitHub returned error {code}.", code=e.code))
     except Exception as e:
-        raise UpdateError("Нет связи с GitHub: " + str(e)[:120])
+        raise UpdateError(tr("Cannot reach GitHub: {err}", err=str(e)[:120]))
 
 
 def check_remote():
-    """Что сейчас лежит в репозитории и новее ли это установленного. Возвращает {"available", "sha", "message", "date", "current"}."""
+    """What is in the repository now and whether it is newer than the installed one. Returns {"available", "sha", "message", "date", "current"}."""
     branch = (getattr(config, "UPDATE_BRANCH", "") or "main").strip()
     info = json.loads(_gh("/commits/" + urllib.request.quote(branch, safe="")).decode("utf-8"))
     sha = info.get("sha", "")
@@ -271,14 +279,14 @@ def check_remote():
 
 
 def inspect_remote():
-    """Скачивает последнюю версию из репозитория и показывает, что изменится (как и для файла)."""
+    """Downloads the latest version from the repository and shows what will change (as for a file)."""
     branch = (getattr(config, "UPDATE_BRANCH", "") or "main").strip()
     meta = check_remote()
     data = _gh("/zipball/" + urllib.request.quote(branch, safe=""), accept="application/vnd.github+json")
     plan = inspect(data, commit=meta["full"])
     plan["remote"] = {k: meta[k] for k in ("sha", "message", "date", "current")}
     if not plan["files"]:
-        # у вас уже ровно эти файлы: версия запоминается как установленная, и «новая версия» больше не предлагается
+        # you already have exactly these files: the version is remembered as installed and a "new version" is no longer offered
         st = _state()
         st.update(commit=meta["full"], version=plan.get("version") or st.get("version", ""), notes=plan.get("notes") or st.get("notes", ""))
         _save_state(st)
@@ -286,8 +294,8 @@ def inspect_remote():
 
 
 def apply_seed():
-    """Первая настройка без ручного ввода: файл data/update_seed.json (репозиторий, ветка, ключ) применяется один раз и удаляется.
-    Ключ уходит в .env, а не в файлы программы и не в репозиторий."""
+    """First set-up without manual input: the data/update_seed.json file (repository, branch, key) is applied once and deleted.
+    The key goes to .env, not into the program files or the repository."""
     seed = config.DATA_DIR / "update_seed.json"
     if not seed.exists():
         return False
@@ -306,7 +314,7 @@ def apply_seed():
 
 
 def save_token(token):
-    """Ключ GitHub для обновлений: в .env (рядом с ключом OpenRouter), в repo он не попадает."""
+    """GitHub key for updates: stored in .env (next to the OpenRouter key), never committed to the repo."""
     from dotenv import set_key
     from services import settings
     token = (token or "").strip()
@@ -317,7 +325,7 @@ def save_token(token):
 
 
 def notify_if_new():
-    """Раз в проход фоновых дел: если в репозитории новая версия, один раз сообщает уведомлением. Ошибки тихие."""
+    """Once per background pass: if the repository has a new version, reports it once with a notification. Errors are silent."""
     if not (getattr(config, "UPDATE_REPO", "") and getattr(config, "UPDATE_TOKEN", "")):
         return
     try:
@@ -329,50 +337,50 @@ def notify_if_new():
         return
     from services import events
     if getattr(config, "UPDATE_AUTO", False) and st.get("auto_tried") != info["full"]:
-        # автоустановка: одна попытка на версию (если что-то не так, повторов нет), только если в новой версии нет ошибок
+        # auto-install: one attempt per version (if something is wrong there are no retries), only if the new version has no errors
         st["auto_tried"] = info["full"]
         _save_state(st)
         try:
             plan = inspect_remote()
             if plan["files"]:
                 apply(plan["token"])
-                events.push("Обновление установлено автоматически: " + (info["message"] or info["sha"]) + ". Сайт перезапускается.", {"settings": "update"}, "ok")
+                events.push("Update installed automatically: {what}. The site is restarting.", {"settings": "update"}, "ok", what=info["message"] or info["sha"])
                 restart(delay=2.0)
             return
         except Exception as e:
-            events.push("Не удалось установить обновление автоматически: " + str(e)[:150] + ". Поставьте его вручную в «Обновление».", {"settings": "update"}, "warn")
+            events.push("Could not install the update automatically: {err}. Install it manually under Update.", {"settings": "update"}, "warn", err=str(e)[:150])
             return
     if st.get("notified") != info["full"]:
-        events.push("Вышло обновление программы: " + (info["message"] or info["sha"]), {"settings": "update"}, "info")
+        events.push("A program update is available: {what}", {"settings": "update"}, "info", what=info["message"] or info["sha"])
         st = _state()
         st["notified"] = info["full"]
         _save_state(st)
 
 
 def _public_host(host):
-    """Отклоняет адреса внутренней сети, loopback, link-local и служебные: обновление не должно ходить внутрь."""
+    """Rejects internal network, loopback, link-local and service addresses: the updater must not reach inside."""
     try:
         infos = socket.getaddrinfo(host, None)
     except OSError:
-        raise UpdateError("Не удалось разрешить имя хоста.")
+        raise UpdateError(tr("Could not resolve the host name."))
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
         if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
-            raise UpdateError("Ссылка ведёт на внутренний или служебный адрес, это запрещено.")
+            raise UpdateError(tr("The link points to an internal or service address, which is forbidden."))
 
 
 def _check_update_url(url):
     from urllib.parse import urlsplit
     parts = urlsplit(url or "")
     if parts.scheme != "https":
-        raise UpdateError("Ссылка должна начинаться с https://")
+        raise UpdateError(tr("The link must start with https://"))
     if not parts.hostname:
-        raise UpdateError("Ссылка без адреса хоста.")
+        raise UpdateError(tr("The link has no host address."))
     _public_host(parts.hostname)
 
 
 class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
-    """Каждый редирект проверяется заново: публичный адрес не должен перенаправить на внутренний."""
+    """Every redirect is checked again: a public address must not redirect to an internal one."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         _check_update_url(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -388,11 +396,11 @@ def inspect_url(url):
     except UpdateError:
         raise
     except Exception as e:
-        raise UpdateError("Не удалось скачать обновление: " + str(e)[:120])
+        raise UpdateError(tr("Could not download the update: {err}", err=str(e)[:120]))
     return inspect(data)
 
 
-# ---------- установка ----------
+# ---------- installation ----------
 
 def _write(path, blob):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -407,32 +415,32 @@ def _apply_config(new_text, manifest):
     text = path.read_text(encoding="utf-8")
     adds, sets = _config_changes(new_text, manifest)
     lines = text.split("\n")
-    for node in reversed(ast.parse(text).body):               # с конца, чтобы номера строк не съезжали
+    for node in reversed(ast.parse(text).body):               # from the end so that line numbers do not shift
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and node.targets[0].id in sets:
             name = node.targets[0].id
             tail = ""
             m = re.search(r"\s+#.*$", lines[node.end_lineno - 1])
             if m and node.lineno == node.end_lineno:
-                tail = m.group(0)                                # комментарий в конце строки остаётся
+                tail = m.group(0)                                # the trailing comment on the line stays
             lines[node.lineno - 1:node.end_lineno] = [f"{name} = {sets[name]!r}{tail}"]
     if adds:
-        lines += ["", "# --- добавлено обновлением " + datetime.now().strftime("%Y-%m-%d") + " ---"] + [block for _, block in adds]
+        lines += ["", "# --- added by the update " + datetime.now().strftime("%Y-%m-%d") + " ---"] + [block for _, block in adds]
     out = "\n".join(lines)
-    compile(out, "config.py", "exec")                             # результат обязан быть рабочим Python
+    compile(out, "config.py", "exec")                             # the result must be valid Python
     _write(path, out.encode("utf-8"))
     return len(adds), len(sets)
 
 
 def apply(token):
-    """Устанавливает архив, который показали в inspect. Возвращает {"applied", "backup", "version"}; потом нужен перезапуск (restart())."""
+    """Installs the archive that inspect showed. Returns {"applied", "backup", "version"}; a restart (restart()) is needed afterwards."""
     with _lock:
         if not PENDING_FILE.exists():
-            raise UpdateError("Нет подготовленного обновления: выберите архив заново.")
+            raise UpdateError(tr("There is no prepared update: choose the archive again."))
         data = PENDING_FILE.read_bytes()
         if token and _sha(data)[:16] != token:
-            raise UpdateError("Архив изменился после проверки: выберите его заново.")
+            raise UpdateError(tr("The archive changed after the check: choose it again."))
         files, manifest = _read_zip(data)
-        for rel, blob in files.items():                           # повторная проверка перед записью
+        for rel, blob in files.items():                           # re-check before writing
             if rel.endswith(".py"):
                 compile(blob, rel, "exec")
         changed = [r for r in sorted(files) if r != "config.py" and (not (config.BASE_DIR / r).exists() or _sha((config.BASE_DIR / r).read_bytes()) != _sha(files[r]))]
@@ -446,7 +454,7 @@ def apply(token):
             z.writestr("_new_files.json", json.dumps([r for r in changed if not (config.BASE_DIR / r).exists()]))
         for rel in changed:
             _write(config.BASE_DIR / rel, files[rel])
-        if "requirements.txt" in changed:                         # новые библиотеки ставятся до перезапуска, иначе сайт не поднимется
+        if "requirements.txt" in changed:                         # new libraries are installed before the restart, otherwise the site will not come up
             try:
                 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(config.BASE_DIR / "requirements.txt")],
                                timeout=600, check=False, capture_output=True)
@@ -455,7 +463,7 @@ def apply(token):
         cfg = (0, 0)
         if "config.py" in files:
             cfg = _apply_config(files["config.py"].decode("utf-8"), manifest)
-        for old in backups()[8:]:                                 # хранятся последние 8 копий кода
+        for old in backups()[8:]:                                 # the last 8 code backups are kept
             try:
                 (config.BACKUP_DIR / old["name"]).unlink()
             except OSError:
@@ -479,11 +487,11 @@ def apply(token):
 
 
 def rollback(name=None):
-    """Возвращает файлы из копии, сделанной перед обновлением (последней или выбранной). Файлы, которые добавило обновление, удаляются."""
+    """Restores files from the backup made before an update (the latest or the chosen one). Files the update added are deleted."""
     with _lock:
         rows = backups()
         if not rows:
-            raise UpdateError("Копий кода пока нет: откатывать нечего.")
+            raise UpdateError(tr("There are no code backups yet: nothing to roll back."))
         name = name if name and CODE_BACKUP.match(name) and any(r["name"] == name for r in rows) else rows[0]["name"]
         path = config.BACKUP_DIR / name
         with zipfile.ZipFile(path) as z:
@@ -501,12 +509,12 @@ def rollback(name=None):
                     (config.BASE_DIR / rel).unlink()
                 except OSError:
                     pass
-        _save_state({"version": "восстановлена копия " + name, "applied": int(time.time()), "notes": ""})
+        _save_state({"version": "restored backup " + name, "applied": int(time.time()), "notes": ""})
         return {"restored": len(restored), "name": name}
 
 
 def restart(delay=1.2):
-    """Перезапускает сайт тем же способом, каким он запущен. Вызывается после ответа браузеру (отдельный поток)."""
+    """Restarts the site the same way it was started. Called after the answer is sent to the browser (separate thread)."""
     def go():
         time.sleep(delay)
         try:
@@ -514,19 +522,19 @@ def restart(delay=1.2):
             if os.name == "nt":
                 subprocess.Popen([sys.executable] + sys.argv)
                 os._exit(0)
-            # Слушающий сокет сервера остаётся открытым при exec, и новый процесс не может занять порт («Address already in use»).
-            # Закрывать ВСЕ дескрипторы подряд нельзя: на macOS системные библиотеки держат «охраняемые» дескрипторы,
-            # и их закрытие убивает процесс сигналом (в консоли только «Killed»). Поэтому снимается наследование
-            # у сокетов Python: при exec ОС закроет их сама.
+            # The server's listening socket stays open across exec, and the new process cannot take the port ("Address already in use").
+            # Closing ALL descriptors blindly is not allowed: on macOS system libraries hold "guarded" descriptors,
+            # and closing them kills the process with a signal (the console only says "Killed"). So inheritance is removed
+            # from Python sockets instead: the OS closes them itself on exec.
             import gc, socket
             for obj in gc.get_objects():
                 try:
-                    if isinstance(obj, socket.socket) and obj.fileno() >= 0:      # только сокеты самого Python: системные дескрипторы не трогаем
+                    if isinstance(obj, socket.socket) and obj.fileno() >= 0:      # Python's own sockets only: we do not touch system descriptors
                         obj.set_inheritable(False)
                 except Exception:
                     pass
-            print("Перезапуск сайта после обновления…", flush=True)
+            print("Restarting the site after the update...", flush=True)
             os.execv(sys.executable, [sys.executable] + sys.argv)
         except Exception as e:
-            print("Не удалось перезапустить сайт сам (%s). Запустите его вручную: python app.py" % e, flush=True)
+            print("Could not restart the site by itself (%s). Start it manually: python app.py" % e, flush=True)
     threading.Thread(target=go, daemon=True).start()

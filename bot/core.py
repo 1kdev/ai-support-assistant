@@ -1,4 +1,4 @@
-"""Общее для всех частей бота: настройки, состояние запуска, журнал."""
+"""Shared parts of the bot: settings, startup state, log, and the bot_tr() translation helper."""
 import logging
 import os
 import threading
@@ -8,37 +8,49 @@ import config
 
 API = "https://api.telegram.org"
 STATE_FILE = config.DATA_DIR / "telegram_bot.json"
-PAGE = 6                 # записей кэша на одной странице
-MAX_CARDS = 200          # сколько последних ответов помнить для кнопок под ними
-LIMIT = 4000             # длина одного сообщения Telegram (предел 4096)
 
-MODE_NAMES = {"chat": "💬 Чат", "email": "✉️ Email"}
+
+def bot_tr(en, **params):
+    """Translate a bot string. The bot runs outside web requests, so the language comes from the
+    BOT_LANG environment variable (en or ru, default en); Russian texts are the shared RU dictionaries."""
+    s = en
+    if os.getenv("BOT_LANG", "en").strip().lower() == "ru":
+        from services import i18n
+        i18n._load()
+        s = i18n._RU.get(en, en)
+    return s.format(**params) if params else s
+
+PAGE = 6                 # cache entries per page
+MAX_CARDS = 200          # how many of the latest answers to remember for the buttons under them
+LIMIT = 4000             # length of one Telegram message (the limit is 4096)
+
+MODE_NAMES = {"chat": bot_tr("💬 Chat"), "email": "✉️ Email"}
 SETTING_NAMES = {
-    "MODEL": "Модель",
-    "VISION_MODEL": "Модель для скриншотов",
-    "TEMPERATURE": "Температура (0–2)",
-    "CACHE_THRESHOLD": "Порог совпадения с кэшем, % (0–100)",
-    "TOKEN_LIMIT": "Лимит токенов всего (0 = без лимита)",
+    "MODEL": bot_tr("Model"),
+    "VISION_MODEL": bot_tr("Model for screenshots"),
+    "TEMPERATURE": bot_tr("Temperature (0–2)"),
+    "CACHE_THRESHOLD": bot_tr("Cache match threshold, % (0–100)"),
+    "TOKEN_LIMIT": bot_tr("Total token limit (0 = no limit)"),
 }
 COMMANDS = [
-    ("menu", "Главное меню"),
-    ("chat", "Режим: чат"),
-    ("email", "Режим: email"),
-    ("project", "Выбрать проект"),
-    ("ticket", "Сделать тикет"),
-    ("cache", "Кэш ответов"),
-    ("tokens", "Токены и расходы"),
-    ("settings", "Настройки"),
-    ("cancel", "Отменить ввод"),
+    ("menu", bot_tr("Main menu")),
+    ("chat", bot_tr("Mode: chat")),
+    ("email", bot_tr("Mode: email")),
+    ("project", bot_tr("Choose a project")),
+    ("ticket", bot_tr("Make a ticket")),
+    ("cache", bot_tr("Answer cache")),
+    ("tokens", bot_tr("Tokens and costs")),
+    ("settings", bot_tr("Settings")),
+    ("cancel", bot_tr("Cancel input")),
 ]
 
 _lock = threading.RLock()
-_pending = {}            # chat_id -> чего бот ждёт следующим сообщением
-_images = {}             # id ответа -> картинки (только в памяти, для «Спросить модель»)
-_clients = {}            # маршрут -> HTTP-клиент
+_pending = {}            # chat_id -> what the bot expects in the next message
+_images = {}             # answer id -> images (in memory only, for "Ask the model")
+_clients = {}            # route -> HTTP client
 rt = SimpleNamespace(app=None, token="", generation=0, state=None)
 
-# что видит интерфейс: connecting / ok / stopped и последняя причина
+# what the interface shows: connecting / ok / stopped and the last reason
 status = {"state": "off", "error": "", "bot": "", "ipv4": False, "route": "auto"}
 
 log = logging.getLogger("aichat.bot")
@@ -53,11 +65,11 @@ if not log.handlers:
 class TgError(Exception):
     def __init__(self, text, network=False):
         super().__init__(text)
-        self.network = network          # сеть не отвечает (а не Telegram отказал): токен тут ни при чём
+        self.network = network          # the network does not respond (Telegram did not refuse): the token is not to blame
 
 
 def allowed_ids():
-    """Разрешённые Telegram ID: TELEGRAM_ALLOWED_IDS в .env (через запятую), иначе config.py."""
+    """Allowed Telegram IDs: TELEGRAM_ALLOWED_IDS in .env (comma-separated), otherwise config.py."""
     raw = os.getenv("TELEGRAM_ALLOWED_IDS", "")
     ids = {int(x) for x in raw.replace(" ", "").split(",") if x.strip().lstrip("-").isdigit()}
     return ids or set(getattr(config, "TELEGRAM_ALLOWED_IDS", ()))

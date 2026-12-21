@@ -1,17 +1,17 @@
-"""Команды администратора на сервере.
+"""Server administrator commands.
 
-  python manage.py init-secrets                 создать AUTH_PEPPER и AUTH_ENC_KEY в .env (один раз; не меняйте их потом)
-  python manage.py create-admin                 первый администратор: печатает одноразовую ссылку, по ней задаются логин, пароль и 2FA
+  python manage.py init-secrets                 create AUTH_PEPPER and AUTH_ENC_KEY in .env (once; do not change them later)
+  python manage.py create-admin                 first administrator: prints a one-time link used to set the login, password and 2FA
   python manage.py create-admin --generate NAME --out FILE
-                                                администратор с случайным паролем и 2FA; данные пишутся в FILE (права 600)
-  python manage.py invite [admin|user]          одноразовая ссылка-приглашение на 24 часа
-  python manage.py reset USERNAME               ссылка сброса пароля и 2FA (все сессии пользователя завершаются)
+                                                administrator with a random password and 2FA; credentials are written to FILE (mode 600)
+  python manage.py invite [admin|user]          one-time invitation link valid for 24 hours
+  python manage.py reset USERNAME               password and 2FA reset link (all of the user's sessions are ended)
   python manage.py new-login USERNAME NEWNAME --out FILE
-                                                забыли пароль: новый логин, случайный пароль и новые резервные коды (2FA в приложении остаётся прежней)
-  python manage.py users                        список пользователей
+                                                forgot the password: new login, random password and new backup codes (the 2FA in the authenticator app stays the same)
+  python manage.py users                        list users
   python manage.py block USERNAME | unblock USERNAME
-  python manage.py logout-all                   завершить все сессии всех пользователей
-Паролей по умолчанию нет.
+  python manage.py logout-all                   end all sessions of all users
+There are no default passwords.
 """
 import base64
 import json
@@ -46,7 +46,7 @@ def init_secrets():
     if len(os.getenv("AUTH_ENC_KEY", "")) < 32:
         new["AUTH_ENC_KEY"] = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
     _env_set(new)
-    print("Секреты в .env: " + (", ".join(new) + " созданы" if new else "уже были"))
+    print("Secrets in .env: " + (", ".join(new) + " created" if new else "already present"))
 
 
 def _base_url():
@@ -61,7 +61,7 @@ def main(argv):
     if cmd == "init-secrets":
         init_secrets()
         return 0
-    import config  # noqa: F401  (загружает .env)
+    import config  # noqa: F401  (loads .env)
     from auth import store
     store.db()
     if cmd == "create-admin":
@@ -69,10 +69,10 @@ def main(argv):
             name = store.normalize_username(argv[argv.index("--generate") + 1])
             out = Path(argv[argv.index("--out") + 1]) if "--out" in argv else None
             if not name or not out:
-                print("Нужно: --generate ЛОГИН --out ФАЙЛ")
+                print("Required: --generate LOGIN --out FILE")
                 return 2
             if store.get_user(username=name):
-                print("Такой пользователь уже есть.")
+                print("This user already exists.")
                 return 1
             password = "-".join(secrets.token_urlsafe(5) for _ in range(4))
             secret = store.new_totp_secret()
@@ -87,21 +87,21 @@ def main(argv):
             out.write_text(json.dumps({"url": _base_url(), "username": name, "password": password, "totp_secret": secret,
                                        "otpauth": uri, "backup_codes": codes}, ensure_ascii=False, indent=1), encoding="utf-8")
             os.umask(old)
-            print(f"Администратор {name} создан. Данные для входа: {out} (прочитайте и удалите файл).")
+            print(f"Administrator {name} created. Login details: {out} (read it and delete the file).")
             return 0
-        token = store.create_token("invite", role="admin", note="первый администратор (cli)")
-        print("Откройте ссылку (действует 24 часа, один раз) и задайте логин, пароль и 2FA:\n" + _base_url() + "/invite/" + token)
+        token = store.create_token("invite", role="admin", note="first administrator (cli)")
+        print("Open the link (valid for 24 hours, single use) and set the login, password and 2FA:\n" + _base_url() + "/invite/" + token)
         return 0
     if cmd == "new-login":
         user = store.get_user(username=store.normalize_username(argv[1] if len(argv) > 1 else ""))
         new = store.normalize_username(argv[2] if len(argv) > 2 else "")
         out = Path(argv[argv.index("--out") + 1]) if "--out" in argv else None
         if not user or not new or not out:
-            print("Нужно: new-login СТАРЫЙ_ЛОГИН НОВЫЙ_ЛОГИН --out ФАЙЛ")
+            print("Required: new-login OLD_LOGIN NEW_LOGIN --out FILE")
             return 2
         other = store.get_user(username=new)
         if other and other["id"] != user["id"]:
-            print("Такой логин уже занят.")
+            print("This login is already taken.")
             return 1
         password = "-".join(secrets.token_urlsafe(5) for _ in range(4))
         codes, hashes = store.new_backup_codes()
@@ -113,19 +113,19 @@ def main(argv):
         old = os.umask(0o077)
         out.write_text(json.dumps({"url": _base_url(), "username": new, "password": password, "backup_codes": codes}, ensure_ascii=False, indent=1), encoding="utf-8")
         os.umask(old)
-        print(f"Готово: логин {new}, данные в {out} (прочитайте и удалите файл).")
+        print(f"Done: login {new}, details in {out} (read it and delete the file).")
         return 0
     if cmd == "invite":
         role = argv[1] if len(argv) > 1 else "user"
         if role not in store.ROLES:
-            print("Роль: admin или user")
+            print("Role: admin or user")
             return 2
         print(_base_url() + "/invite/" + store.create_token("invite", role=role, note="cli"))
         return 0
     if cmd in ("reset", "block", "unblock"):
         user = store.get_user(username=store.normalize_username(argv[1] if len(argv) > 1 else ""))
         if not user:
-            print("Нет такого пользователя.")
+            print("No such user.")
             return 1
         if cmd == "reset":
             store.delete_user_sessions(user["id"])
@@ -137,17 +137,17 @@ def main(argv):
                 con.execute("UPDATE users SET blocked=? WHERE id=?", (1 if cmd == "block" else 0, user["id"]))
             if cmd == "block":
                 store.delete_user_sessions(user["id"])
-            print("Готово.")
+            print("Done.")
         store.log_event("cli_" + cmd, True, user["id"], user["username"], "cli")
         return 0
     if cmd == "users":
         for u in store.list_users():
-            print(f"{u['id']:>3}  {u['username']:<20} {u['role']:<6} {'активен' if u['active'] else 'не настроен'}{'  ЗАБЛОКИРОВАН' if u['blocked'] else ''}")
+            print(f"{u['id']:>3}  {u['username']:<20} {u['role']:<6} {'active' if u['active'] else 'not set up'}{'  BLOCKED' if u['blocked'] else ''}")
         return 0
     if cmd == "logout-all":
         with store._lock:
             store.db().execute("DELETE FROM sessions")
-        print("Все сессии завершены.")
+        print("All sessions ended.")
         return 0
     print(__doc__)
     return 2

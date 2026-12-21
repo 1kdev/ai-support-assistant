@@ -1,4 +1,4 @@
-// оставлены два стиля (Apple, Studio), навигация слева и два окна чата (iMessage, Telegram)
+// Two styles are kept (Apple, Studio), navigation on the left, and two chat window looks (iMessage, Telegram)
   var STYLE_IDS = ["apple", "studio"], CHAT_IDS = ["imessage", "telegram"];
   var THEME_IDS = ["auto", "light", "dark", "sand", "sand-dark", "ocean", "ocean-dark", "cream", "cream-dark", "apple", "apple-dark", "paper", "paper-dark", "coffee", "coffee-dark", "studio", "studio-dark"];
   try {

@@ -1,28 +1,28 @@
-"""Запуск бота: long polling (порты открывать не нужно), повторы с растущими паузами,
-автоперезапуск цикла при любом сбое, один экземпляр на сервер (файловая блокировка)."""
+"""Bot startup: long polling (no ports to open), retries with growing pauses,
+automatic restart of the loop after any failure, one instance per server (file lock)."""
 import os
 import threading
 import time
 
 import config
-from .core import COMMANDS, _lock, TgError, status, _clients, rt, log, allowed_ids
+from .core import bot_tr, COMMANDS, _lock, TgError, status, _clients, rt, log, allowed_ids
 from .tg_api import ROUTES, tg
 from .state import _load
 from .handlers import handle
 
 LOCK_FILE = config.DATA_DIR / ".telegram_bot.lock"
 _lock_fd = None
-_workers = threading.BoundedSemaphore(8)        # не больше 8 обновлений обрабатываются одновременно
+_workers = threading.BoundedSemaphore(8)        # at most 8 updates are processed at the same time
 
 
 def _single_instance():
-    """True, если этот процесс единственный, кто опрашивает Telegram с этим каталогом данных."""
+    """True if this process is the only one polling Telegram with this data directory."""
     global _lock_fd
     if _lock_fd is not None:
         return True
     try:
         import fcntl
-    except ImportError:                          # Windows: блокировки нет, полагаемся на ответ 409 от Telegram
+    except ImportError:                          # Windows: no file locking, rely on Telegram's 409 answer
         return True
     fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
     try:
@@ -40,25 +40,25 @@ def _next_route():
 
 
 def _menu_button():
-    """Команды и кнопка мини-приложения видны только разрешённым ID (TELEGRAM_ALLOWED_IDS).
-    Всем остальным: ни списка команд, ни кнопки (стандартная кнопка без команд не показывается)."""
+    """Commands and the mini-app button are visible only to allowed IDs (TELEGRAM_ALLOWED_IDS).
+    Everyone else gets neither a command list nor a button (the default button without commands is not shown)."""
     url = os.getenv("AUTH_PUBLIC_URL", "").rstrip("/")
     cmds = [{"command": c, "description": d} for c, d in COMMANDS]
     try:
-        tg("deleteMyCommands")                                       # общий список команд: пустой
-        tg("setChatMenuButton", menu_button={"type": "default"})     # общая кнопка: без команд её нет
+        tg("deleteMyCommands")                                       # the common command list: empty
+        tg("setChatMenuButton", menu_button={"type": "default"})     # the common button: without commands there is none
         for uid in allowed_ids():
             tg("setMyCommands", commands=cmds, scope={"type": "chat", "chat_id": uid})
-            if url.startswith("https://"):                           # Telegram открывает мини-приложения только по HTTPS
+            if url.startswith("https://"):                           # Telegram opens mini apps only over HTTPS
                 tg("setChatMenuButton", chat_id=uid, menu_button={"type": "web_app", "text": "AI-Support", "web_app": {"url": url + "/tg"}})
             else:
                 tg("setChatMenuButton", chat_id=uid, menu_button={"type": "commands"})
     except TgError as e:
-        log.warning("команды и кнопка мини-приложения не настроены: %s", e)
+        log.warning("commands and the mini-app button were not set up: %s", e)
 
 
 def _connect(generation):
-    """Ждёт, пока Telegram ответит на getMe. None: бот должен остановиться (неверный токен или перезапуск)."""
+    """Waits until Telegram answers getMe. None: the bot must stop (wrong token or restart)."""
     attempt = 0
     while generation == rt.generation:
         try:
@@ -68,11 +68,11 @@ def _connect(generation):
         except TgError as e:
             if not e.network:
                 status.update(state="stopped", error=str(e))
-                log.error("Telegram отклонил запуск: %s. Проверьте токен.", e)
+                log.error("Telegram rejected the start: %s. Check the token.", e)
                 return None
             attempt += 1
             status.update(state="connecting", error=str(e))
-            log.warning("нет связи с Telegram (%s), попытка %s, маршрут %s", e, attempt, status.get("route"))
+            log.warning("no connection to Telegram (%s), attempt %s, route %s", e, attempt, status.get("route"))
             _next_route()
             time.sleep(min(2 ** min(attempt, 5), 30))
     return None
@@ -86,12 +86,12 @@ def _run_update(update):
 
 
 def poll(generation):
-    log.info("подключаюсь к Telegram")
+    log.info("connecting to Telegram")
     me = _connect(generation)
     if not me or generation != rt.generation:
         return
     status.update(state="ok", error="", bot=me.get("username", ""))
-    log.info("бот запущен: @%s (маршрут %s)", me.get("username"), status["route"])
+    log.info("bot started: @%s (route %s)", me.get("username"), status["route"])
     offset, fails = 0, 0
     while generation == rt.generation:
         try:
@@ -101,16 +101,16 @@ def poll(generation):
             text = str(e)
             if text.startswith("401"):
                 status.update(state="stopped", error=text)
-                log.error("Telegram не принял токен, бот остановлен")
+                log.error("Telegram did not accept the token, the bot is stopped")
                 return
             fails += 1
             if text.startswith("409"):
-                status.update(error="этот же бот запущен где-то ещё")
-                log.warning("409: этот же токен опрашивается в другом месте (другой сервер или компьютер). Жду.")
+                status.update(error=bot_tr("this same bot is running somewhere else"))
+                log.warning("409: this same token is polled elsewhere (another server or computer). Waiting.")
                 time.sleep(15)
             else:
                 status.update(state="connecting", error=text)
-                log.warning("getUpdates: %s (подряд ошибок: %s)", text, fails)
+                log.warning("getUpdates: %s (errors in a row: %s)", text, fails)
                 if fails % 3 == 0:
                     _next_route()
                 time.sleep(min(2 ** min(fails, 5), 30))
@@ -124,17 +124,17 @@ def poll(generation):
 
 
 def _supervise(generation):
-    """Если цикл опроса упал из-за непредвиденной ошибки, он запускается заново через паузу."""
+    """If the polling loop crashed on an unexpected error, it is started again after a pause."""
     delay = 3
     while generation == rt.generation:
         started = time.time()
         try:
             poll(generation)
             if status.get("state") == "stopped":
-                return                               # неверный токен: перезапуск не поможет
+                return                               # wrong token: a restart will not help
         except Exception:
-            log.exception("цикл бота упал, перезапускаю через %s с", delay)
-            status.update(state="connecting", error="перезапуск после сбоя")
+            log.exception("the bot loop crashed, restarting in %s s", delay)
+            status.update(state="connecting", error=bot_tr("restart after a failure"))
         if generation != rt.generation:
             return
         delay = 3 if time.time() - started > 300 else min(delay * 2, 60)
@@ -142,19 +142,19 @@ def _supervise(generation):
 
 
 def start(app, token=None, verbose=False):
-    """Запускает бота в фоне. Без токена ничего не делает. Повторный вызов с другим токеном перезапускает бота."""
+    """Starts the bot in the background. Does nothing without a token. A repeated call with another token restarts the bot."""
     token = (token or os.getenv("TELEGRAM_BOT_TOKEN", "")).strip()
     if not token:
         if verbose:
-            log.info("бот выключен: токен не задан (TELEGRAM_BOT_TOKEN в .env или «Настройки → Подключение»)")
+            log.info("bot is off: no token set (TELEGRAM_BOT_TOKEN in .env or \"Settings -> Connection\")")
         return False
     proxy = (getattr(config, "TELEGRAM_PROXY", "") or "").strip()
     changed = proxy != status.get("proxy", "")
     if token == rt.token and rt.app is not None and not changed:
         return False
     if not _single_instance():
-        status.update(state="stopped", error="бот уже запущен другим процессом на этом сервере")
-        log.error("бот не запущен: другой процесс уже держит %s", LOCK_FILE)
+        status.update(state="stopped", error=bot_tr("the bot is already running in another process on this server"))
+        log.error("bot not started: another process already holds %s", LOCK_FILE)
         return False
     status["proxy"] = proxy
     with _lock:

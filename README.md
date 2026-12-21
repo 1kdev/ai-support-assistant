@@ -2,64 +2,67 @@
 
 **by [1kdev](https://github.com/1kdev)**
 
-Веб-помощник для оператора поддержки. Оператор вставляет вопрос клиента (текст или скриншот), выбирает продукт и режим (чат или email) и через несколько секунд получает готовый ответ по правилам компании и базе знаний. Ответы пишет LLM через [OpenRouter](https://openrouter.ai), поэтому подходит любая модель: Claude, GPT, Qwen, Gemini и другие.
+**English** · [Русский](README.ru.md)
 
-Это мой первый пет-проект на ИИ. В репозитории лежат **демонстрационные данные**: вымышленные продукты — приложение для умного дома Nestly и приложения Pebble Labs (StepUp, SleepWell, FocusFlow), их база знаний, правила и шаблоны. Реальных обращений, переписок и ключей здесь нет.
+A web assistant for support operators. The operator pastes a customer's question (text or a screenshot), picks a product and a mode (chat or email), and within seconds gets a ready-to-send reply built from the company's rules and knowledge base. Replies are written by an LLM through [OpenRouter](https://openrouter.ai), so any model works: Claude, GPT, Qwen, Gemini and others.
 
-![Окно чата: очередь диалогов слева, ответ модели по базе знаний справа](docs/screenshots/chat.png)
+This is my first AI side project. The repository contains **demo data only**: fictional products — the Nestly smart-home app and the Pebble Labs apps (StepUp, SleepWell, FocusFlow) — with their knowledge base, rules and templates. There are no real tickets, conversations or keys here.
 
-## Возможности
+The interface is available in **English and Russian**. Switch it under *Settings → Appearance → Interface language* or with the language button on the login page. The choice is stored in the `ui_lang` cookie; by default the browser language is used.
 
-- **Ответы по базе знаний (RAG).** Статьи из `kb/` режутся на куски, для них считаются эмбеддинги. В запрос к модели попадают только подходящие куски, готовые шаблоны из `scripts/` и правила из `rules/`.
-- **Чат и email.** Для чата ответ укладывается в лимит окна чата (1000 символов). Email собирается строго по шаблону `rules/email_<группа>.md` на языке клиента.
-- **Скриншоты.** Картинку можно вставить через Ctrl+V: модель смотрит на неё и отвечает по существу.
-- **Пометки оператора.** Строка `//...` после вопроса подсказывает модели, что сказать, например «//коротко» или «//извинись за задержку». Частые пометки вынесены в кнопки над полем ввода.
-- **Обучение на оценках.** Кнопка «Оценить ответ» превращает замечание оператора в правило (`rules/learned.md`), и оно действует на следующие ответы.
-- **Проверки ответа.** Фильтры убирают выдуманные ссылки, обещания «передадим разработчикам» и лишние приветствия, следят за языком и длиной.
-- **Кэш ответов.** Удачный ответ можно сохранить, и похожий вопрос получит его сразу, без модели и без затрат.
-- **Тикеты.** Из короткого описания проблемы собираются заголовок и описание задачи для разработчиков.
-- **Ассистент.** Универсальный чат: разобрать ошибку, придумать ответ, посоветоваться по коду проекта.
-- **Тренировка.** Модель пишет вопросы так, как их задают клиенты, ИИ отвечает, а модель-судья проверяет ответ по правилам и базе знаний.
-- **Расход.** Счётчик токенов и денег, баланс OpenRouter, график затрат.
-- **Безопасный вход.** Пароль (Argon2id) и 2FA (TOTP), вход по Face ID / Touch ID (passkeys), приглашения, журнал входов.
-- **Интерфейс.** Светлые и тёмные темы, мобильная версия, установка на экран «Домой» (PWA), очередь диалогов, центр уведомлений.
-- **Telegram-бот и мини-приложение** (необязательно).
+![Chat window: dialog queue on the left, a model reply grounded in the knowledge base on the right](docs/screenshots/en/chat.png)
 
-## Как это выглядит
+**Contents:** [What it does](#what-it-does) · [Quick start](#quick-start) · [Setup and reference](#setup-and-reference) · [Security](#security) · [License](#author-and-license)
 
-Все скриншоты сделаны на демо-данных в теме «Тёмные — основная».
+## What it does
 
-**Пометка оператора.** Строка `//...` под вопросом говорит модели, что именно сказать.
+### 1. Answers customers
+- **Knowledge-base answers (RAG).** Only the relevant chunks of `kb/`, templates from `scripts/` and rules from `rules/` go into the model request.
+- **Chat and email.** Chat replies fit the 1000-character limit; emails are built strictly from the group's template, in the customer's language.
+- **Screenshots.** Paste an image with Ctrl+V and the model answers the point.
+- **Operator notes.** A `//...` line after the question tells the model what to say, e.g. `//keep it short`. Frequent notes are buttons above the input.
 
-![Пометка оператора и ответ по ней](docs/screenshots/operator-note.png)
-
-**Email по шаблону.** Письмо собирается строго по шаблону группы, на языке клиента.
-
-![Ответ в режиме Email](docs/screenshots/email.png)
-
-| Кэш подтверждённых ответов | Тренировка |
+| Operator note | Email from a template |
 |---|---|
-| ![Кэш ответов](docs/screenshots/cache.png) | ![Тренировка](docs/screenshots/training.png) |
-| **Тикет из сырого текста** | **Правила из оценок оператора** |
-| ![Тикеты](docs/screenshots/ticket.png) | ![Правила и оценки](docs/screenshots/settings-rules.png) |
-| **Модели и скорость** | **Статистика и расходы** |
-| ![Модели](docs/screenshots/settings-models.png) | ![Статистика](docs/screenshots/settings-stats.png) |
-| **Отчёт по темам обращений** | **Оформление: светлые и тёмные темы** |
-| ![Отчёт](docs/screenshots/settings-report.png) | ![Темы](docs/screenshots/settings-themes.png) |
+| ![Operator note and the reply built from it](docs/screenshots/en/operator-note.png) | ![Reply in Email mode](docs/screenshots/en/email.png) |
 
-| Уведомления у кнопки | Центр уведомлений | Мобильная версия |
+### 2. Gets better with use
+- **Learning from ratings.** "Rate reply" turns an operator's remark into a rule (`rules/learned.md`) for the next replies.
+- **Reply checks.** Filters remove invented links, "we'll pass it to the developers" promises and redundant greetings, and watch language and length.
+- **Answer cache.** A saved good reply is returned instantly for a similar question: no model call, no cost.
+- **Training.** A model writes customer-style questions, the AI answers, a judge model checks the answer against rules and knowledge base.
+
+| Rules learned from ratings | Cache of approved replies | Training |
 |---|---|---|
-| ![Всплывающие уведомления](docs/screenshots/toasts.png) | ![Центр уведомлений](docs/screenshots/notifications.png) | <img src="docs/screenshots/mobile.png" alt="Мобильная версия" width="260"> |
+| ![Rules and ratings](docs/screenshots/en/settings-rules.png) | ![Reply cache](docs/screenshots/en/cache.png) | ![Training](docs/screenshots/en/training.png) |
 
-## Стек
+### 3. Everything around the reply
+- **Tickets.** A short problem description becomes a title and description for developers.
+- **Assistant.** A general chat: analyse an error, draft a reply, discuss the project's code.
+- **Usage and reports.** Token and money counter, OpenRouter balance, cost chart, report by ticket topics, model and speed settings.
+- **Telegram bot and mini app** (optional).
 
-Python 3.9+, Flask, OpenAI SDK (через OpenRouter), NumPy (поиск по эмбеддингам), RapidFuzz (похожесть текстов), SQLite (пользователи и сессии). Фронтенд на чистом JavaScript и CSS без сборки.
+| Ticket from raw text | Statistics and costs | Report by topics | Models and speed |
+|---|---|---|---|
+| ![Tickets](docs/screenshots/en/ticket.png) | ![Statistics](docs/screenshots/en/settings-stats.png) | ![Report](docs/screenshots/en/settings-report.png) | ![Models](docs/screenshots/en/settings-models.png) |
 
-## Быстрый старт
+### 4. Secure and comfortable
+- **Secure sign-in.** Password (Argon2id) and 2FA (TOTP), Face ID / Touch ID (passkeys), invitations, sign-in log.
+- **Interface.** Light and dark themes, mobile layout, install to the home screen (PWA), dialog queue, notification center, English and Russian UI (*Settings → Appearance → Interface language*, or the globe button in the header).
+
+| Themes | Notifications | Toasts | Mobile |
+|---|---|---|---|
+| ![Themes](docs/screenshots/en/settings-themes.png) | ![Notification center](docs/screenshots/en/notifications.png) | ![Toast notifications](docs/screenshots/en/toasts.png) | <img src="docs/screenshots/en/mobile.png" alt="Mobile layout" width="160"> |
+
+*All screenshots are made on demo data in the "Dark — main" theme.*
+
+## Quick start
+
+Python 3.9+, Flask, OpenAI SDK (via OpenRouter), NumPy, RapidFuzz, SQLite. Plain JavaScript and CSS, no build step.
 
 ```bash
-git clone https://github.com/1kdev/<repo>.git
-cd <repo>
+git clone https://github.com/1kdev/ai-support-assistant.git
+cd ai-support-assistant
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
@@ -67,54 +70,62 @@ cp .env.example .env               # Windows: copy .env.example .env
 python app.py
 ```
 
-Откройте http://127.0.0.1:5050 и создайте администратора (см. ниже). Затем впишите ключ OpenRouter: «Настройки → Подключение», либо `OPENROUTER_API_KEY` в `.env`. Ключ берётся на https://openrouter.ai/keys.
+Open http://127.0.0.1:5050 and create the administrator (see below). Then add your OpenRouter key under "Settings → Connection" or as `OPENROUTER_API_KEY` in `.env`. Get a key at https://openrouter.ai/keys.
 
-## Первый вход: администратор, пароль и 2FA
+## Setup and reference
 
-Готовых логинов и паролей в проекте нет: администратора создаёте вы при первом запуске.
+Click a section to expand it.
 
-**На своём компьютере.** Откройте http://127.0.0.1:5050: если администратора ещё нет, сразу откроется форма его создания.
+<details>
+<summary><b>First sign-in: administrator, password and 2FA</b> — create the administrator, recover access</summary>
 
-1. Придумайте **логин**: 3–32 символа, латиница, цифры, точка, дефис или подчёркивание.
-2. Придумайте **пароль**:
-   - от 12 до 128 символов;
-   - не из списка частых и утёкших паролей;
-   - без логина внутри.
-   
-   Удобно взять фразу из нескольких слов, например `синий-чайник-летит-в-рим`.
-3. Включите **двухфакторную защиту**: отсканируйте QR-код в любом приложении-аутентификаторе (Google Authenticator, Яндекс Ключ, 1Password, «Пароли» на iPhone) и введите 6 цифр.
-4. Сохраните **10 резервных кодов**: они нужны, если потеряете телефон. Больше они не покажутся.
+There are no built-in logins or passwords: you create the administrator on the first run.
 
-После входа в «Настройки → Аккаунт и доступ» можно:
-- добавить вход по Face ID / Touch ID;
-- сменить пароль;
-- пригласить других пользователей.
+**On your own computer.** Open http://127.0.0.1:5050. If there is no administrator yet, the creation form opens right away.
 
-**На сервере.** Форма в браузере не открывается сама, чтобы администратором не стал случайный посетитель. Одноразовая ссылка (24 часа) печатается в терминале при запуске. Новую можно получить командой:
+1. Choose a **username**: 3–32 characters, Latin letters, digits, dot, hyphen or underscore.
+2. Choose a **password**:
+   - 12 to 128 characters;
+   - not on the list of common and leaked passwords;
+   - must not contain the username.
+
+   A phrase of several words works well, for example `blue-kettle-flies-to-rome`.
+3. Enable **two-factor authentication**: scan the QR code with any authenticator app (Google Authenticator, 1Password, the iPhone "Passwords" app, etc.) and enter the 6 digits.
+4. Save the **10 backup codes**. You need them if you lose your phone, and they are not shown again.
+
+After signing in, "Settings → Account and access" lets you:
+- add Face ID / Touch ID sign-in;
+- change the password;
+- invite other users.
+
+**On a server.** The browser form does not open by itself, so a random visitor cannot become the administrator. A one-time link (valid for 24 hours) is printed in the terminal on startup. You can get a new one with:
 
 ```bash
 python manage.py create-admin
 ```
 
-**Если что-то забыли:**
+**If you forgot something:**
 
-| Ситуация | Команда |
+| Situation | Command |
 |---|---|
-| Забыли пароль или потеряли телефон | `python manage.py reset ЛОГИН`: ссылка, по которой задаются новый пароль и 2FA |
-| Список пользователей | `python manage.py users` |
-| Завершить все сессии | `python manage.py logout-all` |
+| Forgot the password or lost the phone | `python manage.py reset USERNAME`: a link to set a new password and 2FA |
+| List users | `python manage.py users` |
+| End all sessions | `python manage.py logout-all` |
 
-| Вход | Аккаунт и доступ |
+| Sign-in | Account and access |
 |---|---|
-| <img src="docs/screenshots/login.png" alt="Страница входа" width="300"> | ![Аккаунт и доступ: Face ID, смена логина и пароля](docs/screenshots/settings-account.png) |
+| <img src="docs/screenshots/en/login.png" alt="Sign-in page" width="300"> | ![Account and access: Face ID, changing login and password](docs/screenshots/en/settings-account.png) |
 
-Ключи шифрования паролей (`AUTH_PEPPER`, `AUTH_ENC_KEY`) создаются в `.env` сами при первом запуске. Не меняйте и не теряйте их: без них старые пароли и 2FA перестанут подходить.
+The password encryption keys (`AUTH_PEPPER`, `AUTH_ENC_KEY`) are generated in `.env` automatically on first run. Do not change or lose them: without them existing passwords and 2FA stop working.
 
-## Свои проекты
+</details>
 
-Список продуктов в выпадающем меню задаётся в файле **`projects.json`**. Его можно править вручную или прямо в интерфейсе: «Настройки → Тексты → Проекты и группы». Файл проверяется перед сохранением, изменения действуют без перезапуска.
+<details>
+<summary><b>Your own projects</b> — `projects.json`, groups, knowledge base and rules</summary>
 
-![Редактор projects.json в настройках](docs/screenshots/settings-projects.png)
+The list of products in the dropdown is defined in **`projects.json`**. Edit it by hand or in the UI: "Settings → Texts → Projects and groups". The file is validated before saving, and changes apply without a restart.
+
+![projects.json editor in settings](docs/screenshots/en/settings-projects.png)
 
 ```json
 {
@@ -129,83 +140,108 @@ python manage.py create-admin
 }
 ```
 
-- **Группа** объединяет проекты с общей базой знаний и правилами:
-  - `kb/<kb>` — база знаний;
-  - `rules/email_<группа>.md` — шаблон письма;
-  - `rules/app_<группа>.md` — гайд по приложению;
-  - `scripts/<группа>.csv` — готовые ответы.
-- **Проект** — пункт в списке. `platform` — необязательный внешний сервис проекта (его страница поддержки из `platforms` подставляется в ответы). `services` — названия сторонних сервисов: если вопрос про другой сервис, ответ из кэша не используется. `detect` — слова (регулярные выражения), по которым сайт подскажет, что вопрос похоже про другой проект.
+- A **group** joins projects that share a knowledge base and rules:
+  - `kb/<kb>` — knowledge base;
+  - `rules/email_<group>.md` — email template;
+  - `rules/app_<group>.md` — app guide;
+  - `scripts/<group>.csv` — ready-made replies.
+- A **project** is an entry in the list. `platform` is an optional external service of the project (its support page from `platforms` is inserted into replies). `services` are names of third-party services: if a question is about another service, the cached reply is not used. `detect` is a list of words (regular expressions) by which the site hints that a question seems to be about another project.
 
-Остальные тексты лежат в папках и тоже правятся в «Настройки → Тексты»:
+The other texts live in folders and are also editable under "Settings → Texts":
 
-| Что | Где |
+| What | Where |
 |---|---|
-| Роль и тон | `rules/role.md` |
-| Жёсткие ограничения | `rules/limits.md` |
-| Правила чата и писем | `rules/chat.md`, `rules/email.md` |
-| База знаний | `kb/<файл>.md`: разделы `## Название`, статьи `### Название` |
-| Готовые ответы | `scripts/<группа>.csv`, колонки как в демо-файлах |
-| Примеры удачных ответов | `examples/` |
+| Role and tone | `rules/role.md` |
+| Hard limits | `rules/limits.md` |
+| Chat and email rules | `rules/chat.md`, `rules/email.md` |
+| Knowledge base | `kb/<file>.md`: sections `## Title`, articles `### Title` |
+| Ready-made replies | `scripts/<group>.csv`, columns as in the demo files |
+| Examples of good replies | `examples/` |
 
-Индекс базы знаний пересчитывается сам при изменении файлов.
+The knowledge-base index is rebuilt automatically when files change.
 
-## Как это устроено
+</details>
 
-1. **Кэш.** Сначала ищется похожий сохранённый ответ. Если он нашёлся, показывается сразу, и модель не вызывается.
-2. **Подготовка.** Определяется язык клиента, служебная модель коротко формулирует его цель.
-3. **Поиск.** По цели и вопросу подбираются куски базы знаний (эмбеддинги и ключевые слова) и подходящие шаблоны.
-4. **Запрос.** Части промпта идут в таком порядке:
-   1. жёсткие ограничения;
-   2. роль;
-   3. правила режима;
-   4. гайд по приложению;
-   5. выученные правила;
-   6. база знаний;
-   7. шаблоны;
-   8. вопрос и пометка оператора.
+<details>
+<summary><b>How it works</b> — what happens between a question and a reply</summary>
 
-   Неизменная часть идёт первой, чтобы у провайдера работал кэш промпта.
-5. **Ответ.** Модель отвечает потоком. Если ответа в источниках нет, она возвращает `НЕ_ЗНАЮ`, и оператор пишет ответ сам.
-6. **Проверки.** Фильтры чистят ответ и при необходимости сокращают его под лимит чата.
+1. **Cache.** A similar saved reply is looked up first. If found, it is shown immediately and the model is not called.
+2. **Preparation.** The customer's language is detected, and a helper model briefly states their goal.
+3. **Search.** Knowledge-base chunks (embeddings and keywords) and matching templates are selected by the goal and the question.
+4. **Request.** The prompt parts go in this order:
+   1. hard limits;
+   2. role;
+   3. mode rules;
+   4. app guide;
+   5. learned rules;
+   6. knowledge base;
+   7. templates;
+   8. the question and the operator's note.
 
-## Структура
+   The unchanging part comes first so the provider's prompt cache works.
+5. **Reply.** The model streams its answer. If the sources have no answer, it returns the `NO_ANSWER` marker and the operator writes the reply themselves.
+6. **Checks.** Filters clean the reply and shorten it to the chat limit when needed.
+
+</details>
+
+<details>
+<summary><b>Project structure</b></summary>
 
 ```
-app.py                 Flask-приложение и API
-config.py              настройки по умолчанию (модель, лимиты, порт)
-projects.json          проекты и группы
-manage.py              команды администратора
-auth/                  вход: пароли, 2FA, passkeys, сессии
-services/              клиент LLM, модели, расход, обновления, бэкапы
-support/               ядро: сборка промпта, поиск по базе, проверки, кэш, оценки
-study/                 «Ассистент» и «Тренировка»
-bot/                   Telegram-бот
-templates/, static/    интерфейс
-kb/, rules/, scripts/, examples/   тексты (демо)
-data/                  создаётся при запуске: кэш, история, настройки (в git не попадает)
+app.py                 Flask app and API
+config.py              default settings (model, limits, port)
+projects.json          projects and groups
+manage.py              administrator commands
+auth/                  sign-in: passwords, 2FA, passkeys, sessions
+services/              LLM client, models, usage, updates, backups, i18n
+support/               core: prompt building, knowledge-base search, checks, cache, ratings
+study/                 "Assistant" and "Training"
+bot/                   Telegram bot
+templates/, static/    interface
+kb/, rules/, scripts/, examples/   texts (demo)
+data/                  created on start: cache, history, settings (not in git)
 ```
 
-## Развёртывание на сервере
+</details>
 
-По умолчанию приложение слушает только `127.0.0.1:5050`. На сервере поставьте перед ним обратный прокси с HTTPS (Caddy или nginx) и задайте в `.env`:
+<details>
+<summary><b>Localisation</b> — adding a language</summary>
+
+English strings are the source of truth in the code and double as dictionary keys. Russian translations are plain dictionaries:
+
+- front end: `static/common/i18n.js` (`t("English text")`) and `static/common/i18n/ru.*.js`;
+- back end: `services/i18n.py` (`tr("English text")`) and `services/lang/ru_*.py`;
+- the Telegram bot replies in the language set by `BOT_LANG` (`en` or `ru`) in `.env`.
+
+To add a language, add a code to `SUPPORTED` in both `i18n.js` and `services/i18n.py` and provide the dictionaries.
+
+</details>
+
+<details>
+<summary><b>Deploying to a server</b> — reverse proxy, systemd</summary>
+
+By default the app listens only on `127.0.0.1:5050`. On a server, put a reverse proxy with HTTPS (Caddy or nginx) in front of it and set in `.env`:
 
 ```
 AUTH_PUBLIC_URL=https://your-domain.example
 AUTH_BEHIND_PROXY=1
 ```
 
-Запускать удобно как systemd-сервис от отдельного пользователя. Все переменные окружения описаны в `.env.example`.
+It is convenient to run it as a systemd service under a dedicated user. All environment variables are described in `.env.example`.
 
-## Безопасность
+</details>
 
-- Файл `.env` и папка `data/` не попадают в git (см. `.gitignore`).
-- Пароли хранятся как хэши Argon2id с «перцем», секреты 2FA зашифрованы AES-GCM.
-- Всё, что накапливается при работе (переписки, оценки, кэш), лежит в `data/`. Не публикуйте эту папку.
 
-## Автор и лицензия
+## Security
 
-Автор: **1kdev** — https://github.com/1kdev
+- The `.env` file and the `data/` folder are kept out of git (see `.gitignore`).
+- Passwords are stored as Argon2id hashes with a pepper; 2FA secrets are encrypted with AES-GCM.
+- Everything accumulated during work (conversations, ratings, cache) lives in `data/`. Do not publish that folder.
 
-Лицензия: MIT с обязательным указанием автора, см. [LICENSE](LICENSE) и [NOTICE](NOTICE). Код можно свободно использовать и менять, но в интерфейсе любой копии должна оставаться видимая подпись **by 1kdev** со ссылкой на https://github.com/1kdev.
+## Author and license
 
-Сайт проверяет подпись сам (`services/attribution.py` на сервере и `authorOk()` в `static/app/app.js`). Если подпись удалить, изменить или скрыть, сайт останавливается и показывает страницу «Сайт остановлен». Удаление подписи или этих проверок нарушает лицензию.
+Author: **1kdev** — https://github.com/1kdev
+
+License: MIT with mandatory attribution, see [LICENSE](LICENSE) and [NOTICE](NOTICE). The code may be freely used and modified, but any copy's interface must keep the visible **by 1kdev** signature linking to https://github.com/1kdev.
+
+The site checks the signature itself (`services/attribution.py` on the server and `authorOk()` in `static/app/app.js`). If the signature is removed, changed or hidden, the site stops and shows a "Site stopped" page. Removing the signature or these checks violates the license.

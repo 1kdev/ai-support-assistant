@@ -1,4 +1,4 @@
-"""Подмена названий приложения и платформы в ответе из кэша на выбранный проект."""
+"""Replaces app and platform names in an answer from the cache with the selected project."""
 import re
 
 from support import projects
@@ -9,20 +9,20 @@ def _norm(text):
 
 
 def _pattern(name):
-    # «Step Up» найдёт и «Step Up», и «step  up»
+    # "Step Up" will match both "Step Up" and "step  up"
     return r"\s*".join(re.escape(p) for p in name.split())
 
 
 CONTACT_RX = re.compile(
-    r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"                                   # почта
-    r"|(?:https?://)?(?:www\.)?[\w-]+(?:\.[\w-]+)*\.(?:com|id|net|io|ai)(?:/[^\s,;)]*[\w/])?",  # сайт
+    r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"                                   # email
+    r"|(?:https?://)?(?:www\.)?[\w-]+(?:\.[\w-]+)*\.(?:com|id|net|io|ai)(?:/[^\s,;)]*[\w/])?",  # website
     re.IGNORECASE,
 )
 
 
 def _hide_contacts(answer, project):
-    """Заменяет любые почты и ссылки на страницу поддержки выбранной платформы
-    и прячет их за метками, чтобы подмена названий их не испортила."""
+    """Replaces any emails and links with the support page of the selected platform
+    and hides them behind markers so that the name replacement does not corrupt them."""
     platform = projects.platform_of(project)
     link = projects.CONTACTS.get(platform) or platform
     saved = []
@@ -45,7 +45,7 @@ def adapt_answer(answer, project):
     group = projects.group_of(project)
     same_group = [n for n in projects.PROJECTS if projects.group_of(n) == group]
 
-    mapping = {}   # нормализованное название -> на что заменить (и сами названия для шаблона)
+    mapping = {}   # normalised name -> what to replace it with (and the names themselves for the pattern)
     names = {}
     new_platform = projects.platform_of(project)
 
@@ -68,7 +68,7 @@ def adapt_answer(answer, project):
     if not mapping:
         return _restore_contacts(answer, saved)
 
-    keys = sorted(mapping, key=len, reverse=True)   # длинные названия первыми
+    keys = sorted(mapping, key=len, reverse=True)   # longest names first
     rx = re.compile(
         r"(?<!\w)(" + "|".join(_pattern(names[k]) for k in keys) + r")(?!\w)",
         re.IGNORECASE,
@@ -76,12 +76,12 @@ def adapt_answer(answer, project):
     return _restore_contacts(rx.sub(lambda m: mapping[_norm(m.group(1))], answer), saved)
 
 def services_in(text):
-    """Какие известные сторонние сервисы упомянуты в тексте (без учёта регистра и пробелов)."""
+    """Which known third-party services are mentioned in the text (ignoring case and spaces)."""
     t = _norm(text)
     return {_norm(b) for b in projects.SERVICES if _norm(b) in t}
 
 def fix_platform(answer, project):
-    """Приложения: в ответе только платформа выбранного приложения. Чужие платформы и их ссылки подменяются."""
+    """Apps: the answer mentions only the platform of the selected app. Other platforms and their links are replaced."""
     own = projects.platform_of(project)
     if projects.group_of(project) != "apps" or not own:
         return answer

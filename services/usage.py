@@ -1,4 +1,4 @@
-"""Учёт потраченных токенов и денег. Хранится в usage.json и переживает перезапуск."""
+"""Accounting of spent tokens and money. Stored in usage.json and survives restarts."""
 import json
 import os
 import threading
@@ -9,10 +9,10 @@ _lock = threading.Lock()
 
 _EMPTY = {
     "requests": 0,
-    "prompt_tokens": 0,      # входные токены (включая попавшие в кэш промпта)
-    "cached_tokens": 0,      # из них прочитано из кэша промпта
-    "completion_tokens": 0,  # выходные токены
-    "cost_usd": 0.0,         # сколько списал OpenRouter, $
+    "prompt_tokens": 0,      # input tokens (including those that hit the prompt cache)
+    "cached_tokens": 0,      # of which read from the prompt cache
+    "completion_tokens": 0,  # output tokens
+    "cost_usd": 0.0,         # how much OpenRouter charged, $
 }
 
 
@@ -24,7 +24,7 @@ def load():
 
 
 def add(prompt_tokens, completion_tokens, cached_tokens, cost):
-    """Добавляет расход одного запроса и возвращает сводку. cost в долларах."""
+    """Adds the spending of one request and returns the summary. cost is in dollars."""
     with _lock:
         data = load()
         data["requests"] += 1
@@ -40,19 +40,19 @@ def add(prompt_tokens, completion_tokens, cached_tokens, cost):
 
 
 def summary():
-    """Данные для интерфейса: итоги и прогресс текущего миллиона."""
+    """Data for the UI: totals and progress of the current million."""
     data = load()
     total = data["prompt_tokens"] + data["completion_tokens"]
     data["total_tokens"] = total
-    data["millions_done"] = total // 1_000_000        # сколько миллионов уже потрачено
-    data["current_million"] = total % 1_000_000       # прогресс-бар, сбрасывается на каждом миллионе
+    data["millions_done"] = total // 1_000_000        # how many millions have already been spent
+    data["current_million"] = total % 1_000_000       # progress bar, resets at every million
     data["limit"] = config.TOKEN_LIMIT
     data["limit_reached"] = bool(config.TOKEN_LIMIT) and total >= config.TOKEN_LIMIT
     return data
 
 
 def reset():
-    """Обнуляет счётчик (кнопка в настройках)."""
+    """Resets the counter (button in the settings)."""
     with _lock:
         if config.USAGE_FILE.exists():
             config.USAGE_FILE.unlink()

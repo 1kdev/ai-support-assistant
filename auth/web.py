@@ -1,8 +1,8 @@
-"""Вход на сайт: проверка сессии в каждом запросе, вход в два шага (пароль, затем код 2FA), приглашения, аккаунт, админка.
+"""Site sign-in: session check on every request, two-step sign-in (password, then 2FA code), invitations, account, admin.
 
-Без входа открыты только: /login, /invite/<токен>, /reset/<токен>, их запросы /auth/... и файлы /static/auth/.
-Всё остальное (страницы, каждый /api/..., потоковые ответы, файлы) требует полной сессии; иначе 401 без данных.
-ID пользователя, роль и признак «2FA пройдена» берутся только из серверной сессии.
+Without signing in only these are open: /login, /invite/<token>, /reset/<token>, their /auth/... requests and the /static/auth/ files.
+Everything else (pages, every /api/..., streaming answers, files) requires a full session; otherwise 401 with no data.
+The user ID, the role and the "2FA passed" flag are taken only from the server-side session.
 """
 import hmac
 import json
@@ -13,18 +13,19 @@ from urllib.parse import quote, urlsplit
 from flask import Blueprint, abort, g, jsonify, make_response, redirect, render_template, request
 
 from services import attribution
+from services.i18n import tr
 
 from . import passkey, store
 
 bp = Blueprint("auth", __name__)
 
-PUBLIC_URL = os.getenv("AUTH_PUBLIC_URL", "").rstrip("/")           # https://your-domain.example на сервере; пусто на своём компьютере
+PUBLIC_URL = os.getenv("AUTH_PUBLIC_URL", "").rstrip("/")           # https://your-domain.example on a server; empty on your own computer
 SECURE = PUBLIC_URL.startswith("https://")
 COOKIE = "__Host-session" if SECURE else "aichat_session"
 ALLOWED_HOSTS = {x.strip().lower() for x in os.getenv("AUTH_ALLOWED_HOSTS", "").split(",") if x.strip()}
 if PUBLIC_URL:
     ALLOWED_HOSTS.add(urlsplit(PUBLIC_URL).netloc.lower())
-if not ALLOWED_HOSTS:                                                   # свой компьютер: только локальные адреса
+if not ALLOWED_HOSTS:                                                   # own computer: local addresses only
     _port = os.getenv("AICHAT_PORT", "") or str(__import__("config").PORT)
     ALLOWED_HOSTS = {f"127.0.0.1:{_port}", f"localhost:{_port}", "127.0.0.1", "localhost"}
 
@@ -33,7 +34,7 @@ OPEN_PREFIX = ("/invite/", "/reset/")
 ADMIN_API = ("/api/admin/", "/api/settings", "/api/update/", "/api/backup", "/api/files", "/api/file", "/api/usage/reset",
              "/api/usage/history/clear", "/api/openrouter/", "/api/telegram/", "/api/cache/import", "/api/cache/export",
              "/api/review/",
-             # Меняют общую базу знаний или кэш для всех операторов разом, а не только свою запись:
+             # They change the shared knowledge base or cache for all operators at once, not just one's own entry:
              "/api/cache/clear", "/api/feedback/rule", "/api/rules/audit/apply", "/api/training/accept")
 
 
@@ -45,7 +46,8 @@ def _ua():
     return (request.headers.get("User-Agent") or "")[:200]
 
 
-def _deny(status=401, message="Нужен вход."):
+def _deny(status=401, message=None):
+    message = message or tr("Sign-in required.")
     if request.path.startswith("/api/") or request.path.startswith("/auth/") or request.method != "GET":
         return jsonify({"error": message, "login": status == 401}), status
     return redirect("/login")
@@ -71,7 +73,7 @@ def is_admin():
 
 
 def _same_origin():
-    """Запрос, меняющий данные, должен прийти с нашего же сайта (Origin или Referer)."""
+    """A request that changes data must come from our own site (Origin or Referer)."""
     origin = request.headers.get("Origin") or ""
     if not origin:
         ref = request.headers.get("Referer") or ""
@@ -81,8 +83,8 @@ def _same_origin():
     return urlsplit(origin).netloc.lower() in ALLOWED_HOSTS
 
 
-_hits = {}                       # IP -> время последних запросов к /auth/ (в памяти)
-AUTH_RATE = 20                   # не больше 20 попыток входа в 10 минут с одного IP
+_hits = {}                       # IP -> times of the latest requests to /auth/ (in memory)
+AUTH_RATE = 20                   # at most 20 sign-in attempts in 10 minutes from one IP
 
 
 def _rate_limited():
@@ -98,7 +100,7 @@ def _rate_limited():
 
 
 def _alert(text):
-    """Оповещение администратору в Telegram (если бот запущен). Пароли и коды сюда не попадают."""
+    """Notification to the administrator in Telegram (if the bot is running). Passwords and codes never get here."""
     store.log_event("alert", False, None, "", _ip(), _ua(), text[:300])
     def go():
         try:
@@ -114,12 +116,12 @@ def _alert(text):
 
 
 def guard():
-    """before_request: всё, что не разрешено явно, запрещено."""
-    if not attribution.ok():                                            # без подписи автора (LICENSE, раздел 2) сайт не работает
+    """before_request: everything that is not explicitly allowed is forbidden."""
+    if not attribution.ok():                                            # without the author attribution (LICENSE, section 2) the site does not work
         if request.path.startswith("/api/") or request.path.startswith("/auth/"):
-            return jsonify({"error": "Удалена подпись автора by 1kdev, которую требует лицензия. Верните её."}), 503
-        return make_response(attribution.PAGE, 503)
-    if request.environ.get("aichat.internal") == "telegram":           # внутренний вызов Telegram-бота (метку нельзя передать по HTTP)
+            return jsonify({"error": tr("The author attribution \"by 1kdev\" required by the license has been removed. Restore it.")}), 503
+        return make_response(attribution.page(), 503)
+    if request.environ.get("aichat.internal") == "telegram":           # internal call from the Telegram bot (the mark cannot be passed over HTTP)
         g.auth = {"user_id": 0, "username": "telegram-bot", "role": "admin", "internal": True}
         return None
     host = (request.host or "").lower()
@@ -128,39 +130,39 @@ def guard():
     path = request.path
     if "//" in path or "\\" in path or "/../" in path + "/" or "\x00" in path:
         abort(400)
-    tg_sid = request.headers.get("X-TG-Session", "")                  # мини-приложение Telegram шлёт сессию заголовком, cookie ему не нужна
+    tg_sid = request.headers.get("X-TG-Session", "")                  # the Telegram mini-app sends the session in a header, it needs no cookie
     sess = store.load_session(tg_sid) if tg_sid else store.load_session(request.cookies.get(COOKIE, ""))
     g.session = sess
     public = path in ("/login", "/favicon.ico", "/tg", "/tg/auth") or path.startswith(OPEN_PATHS[1:]) or path.startswith(OPEN_PREFIX)
     if request.method not in ("GET", "HEAD", "OPTIONS") and not _same_origin():
-        return _deny(403, "Запрос с чужого сайта отклонён.")
+        return _deny(403, tr("A request from another site was rejected."))
     if public:
         if request.method == "POST" and (path.startswith("/auth/") or path == "/tg/auth") and path != "/auth/logout" and _rate_limited():
             store.log_event("rate_limit", False, None, "", _ip(), _ua(), path)
             if len(_hits.get(_ip(), [])) == AUTH_RATE + 1:
-                _alert(f"Много попыток входа с IP {_ip()}: больше {AUTH_RATE} за 10 минут, запросы с него временно отклоняются.")
-            return jsonify({"error": "Слишком много попыток. Подождите 10 минут."}), 429
+                _alert(tr("Many sign-in attempts from IP {ip}: more than {limit} in 10 minutes, requests from it are temporarily rejected.", ip=_ip(), limit=AUTH_RATE))
+            return jsonify({"error": tr("Too many attempts. Wait 10 minutes.")}), 429
         return None
     if not sess or sess["stage"] != "full" or sess.get("locked"):
         return _deny()
     if (sess.get("data") or {}).get("via") == "tg" and not _tg_id_allowed((sess["data"] or {}).get("tg")):
-        # Сессия мини-приложения живёт долго: если ID убрали из TELEGRAM_ALLOWED_IDS, она должна умереть сразу.
+        # A mini-app session lives long: if the ID was removed from TELEGRAM_ALLOWED_IDS, it must die at once.
         store.delete_session(sess["key"])
         return _deny()
     g.auth = {"user_id": sess["user_id"], "username": sess["username"], "role": sess["role"], "key": sess["key"], "csrf": sess["csrf"]}
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         token = request.headers.get("X-CSRF-Token", "")
         if not hmac.compare_digest(token, sess["csrf"]):
-            return _deny(403, "Сессия устарела. Обновите страницу.")
+            return _deny(403, tr("The session is outdated. Refresh the page."))
     if path.startswith(ADMIN_API) and sess["role"] != "admin":
         store.log_event("forbidden", False, sess["user_id"], sess["username"], _ip(), _ua(), path)
-        return _deny(403, "Это доступно только администратору.")
+        return _deny(403, tr("This is available to the administrator only."))
     return None
 
 
 def headers(resp):
-    """after_request: заголовки безопасности и запрет кэширования закрытых данных."""
-    tg_page = request.path == "/tg"                       # мини-приложение: Telegram Web показывает его во фрейме web.telegram.org
+    """after_request: security headers and a ban on caching private data."""
+    tg_page = request.path == "/tg"                       # mini-app: Telegram Web shows it in a web.telegram.org frame
     resp.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
                                                "connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; "
                                                + ("frame-ancestors https://web.telegram.org" if tg_page else "frame-ancestors 'none'"))
@@ -180,7 +182,7 @@ def headers(resp):
     return resp
 
 
-# ---------- страницы без входа ----------
+# ---------- pages without sign-in ----------
 
 def _login_next():
     n = request.args.get("next", "")
@@ -193,26 +195,26 @@ def login_page():
     if s and s["stage"] == "full":
         if not s.get("locked"):
             return redirect(_login_next())
-        return render_template("login.html", page="lock", who=s["username"], has_pk=bool(store.passkeys(s["user_id"])))      # сессия жива, но закрыта по бездействию: нужен только код
+        return render_template("login.html", page="lock", who=s["username"], has_pk=bool(store.passkeys(s["user_id"])))      # the session is alive but locked after inactivity: only the code is needed
     if not store.count_admins() and _local_first_run():
-        # первый запуск на своём компьютере: сразу форма создания администратора, ссылку из консоли искать не нужно
-        token = store.create_token("invite", role="admin", note="первый администратор (локальный запуск)")
+        # first start on your own computer: the administrator creation form right away, no need to look for the link in the console
+        token = store.create_token("invite", role="admin", note="first administrator (local start)")
         return redirect("/invite/" + token)
     return render_template("login.html", page="login", no_users=not store.count_admins())
 
 
 def _local_first_run():
-    """Сайт открыт на этом же компьютере (не на сервере за прокси): администратора можно создать прямо в браузере.
-    На сервере (AUTH_PUBLIC_URL или AUTH_BEHIND_PROXY) первый администратор создаётся только по ссылке из консоли."""
+    """The site is opened on this same computer (not on a server behind a proxy): the administrator can be created right in the browser.
+    On a server (AUTH_PUBLIC_URL or AUTH_BEHIND_PROXY) the first administrator is created only via the link from the console."""
     if PUBLIC_URL or os.getenv("AUTH_BEHIND_PROXY", "") == "1":
         return False
     return (request.remote_addr or "") in ("127.0.0.1", "::1")
 
 
-# ---------- мини-приложение Telegram ----------
-# Вход без пароля: Telegram подписывает данные пользователя токеном нашего бота (initData). Подпись проверяется здесь,
-# пускаются только ID из TELEGRAM_ALLOWED_IDS. Сессия передаётся заголовком X-TG-Session (во фрейме Telegram Web cookie не работают).
-# Кому из пользователей сайта соответствует Telegram ID: TELEGRAM_WEBAPP_USERS=ID:логин,ID:логин в .env. Без записи вход закрыт.
+# ---------- Telegram mini-app ----------
+# Passwordless sign-in: Telegram signs the user data with our bot's token (initData). The signature is checked here,
+# only IDs from TELEGRAM_ALLOWED_IDS are let in. The session is passed in the X-TG-Session header (cookies do not work in the Telegram Web frame).
+# Which site user a Telegram ID corresponds to: TELEGRAM_WEBAPP_USERS=ID:login,ID:login in .env. Without an entry sign-in is closed.
 
 def _bot_token():
     try:
@@ -225,8 +227,8 @@ def _bot_token():
 
 
 def tg_verify(init_data, token, max_age=3600):
-    """Данные пользователя Telegram, если подпись верна и данные не старше часа. Иначе None.
-    У initData нет одноразового номера, поэтому короткое окно — единственное ограничение повторного использования."""
+    """Telegram user data if the signature is valid and the data is not older than an hour. Otherwise None.
+    initData has no one-time number, so the short window is the only limit on reuse."""
     import hashlib
     from urllib.parse import parse_qsl
     if not init_data or not token or len(init_data) > 4096:
@@ -247,7 +249,7 @@ def tg_verify(init_data, token, max_age=3600):
 
 
 def static_ver(base="1"):
-    """Метка для ?v= у скриптов и стилей: меняется при каждой выкладке, телефон не держит старые файлы."""
+    """A tag for ?v= on scripts and styles: changes on every deploy so that the phone does not keep old files."""
     root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
     newest = 0
     for sub in ("app", "common", "tg", "auth"):
@@ -260,7 +262,7 @@ def static_ver(base="1"):
 
 
 def _tg_id_allowed(tg_id):
-    """Telegram ID есть в списке разрешённых (TELEGRAM_ALLOWED_IDS). Любая ошибка или пустой список — отказ."""
+    """The Telegram ID is in the allowed list (TELEGRAM_ALLOWED_IDS). Any error or an empty list means refusal."""
     try:
         from bot.core import allowed_ids
         return isinstance(tg_id, int) and tg_id in allowed_ids()
@@ -269,8 +271,8 @@ def _tg_id_allowed(tg_id):
 
 
 def _tg_site_user(tg_id):
-    """Пользователь сайта для этого Telegram ID. Без явной записи в TELEGRAM_WEBAPP_USERS — никто: раньше ID без
-    записи получал права первого администратора, то есть вход без пароля и 2FA для любого разрешённого ID."""
+    """The site user for this Telegram ID. Without an explicit entry in TELEGRAM_WEBAPP_USERS, nobody: previously an ID without
+    an entry got the rights of the first administrator, i.e. sign-in without a password and 2FA for any allowed ID."""
     for pair in os.getenv("TELEGRAM_WEBAPP_USERS", "").replace(" ", "").split(","):
         if ":" in pair and pair.split(":", 1)[0] == str(tg_id):
             return store.get_user(username=store.normalize_username(pair.split(":", 1)[1]))
@@ -293,11 +295,11 @@ def tg_auth():
         store.throttle_fail(ip_key)
         store.log_event("tg_login", False, None, str((tg_user or {}).get("id", "")), _ip(), _ua(), "bad signature" if not tg_user else "id not allowed")
         if tg_user:
-            _alert(f"Попытка открыть мини-приложение с чужого Telegram ID {tg_user['id']} (@{tg_user.get('username', '')}).")
-        return jsonify({"error": "Нет доступа. Откройте приложение через бота со своего аккаунта." if tg_user else "Подпись Telegram не прошла проверку. Закройте и откройте приложение заново."}), 403
+            _alert(tr("Attempt to open the mini-app with a foreign Telegram ID {id} (@{username}).", id=tg_user["id"], username=tg_user.get("username", "")))
+        return jsonify({"error": tr("No access. Open the app through the bot from your own account.") if tg_user else tr("The Telegram signature failed verification. Close and reopen the app.")}), 403
     user = _tg_site_user(tg_user["id"])
     if not user or not user["active"] or user["blocked"]:
-        return jsonify({"error": "Аккаунт на сайте не найден или заблокирован."}), 403
+        return jsonify({"error": tr("The account on the site was not found or is blocked.")}), 403
     store.throttle_ok(ip_key)
     store.delete_tg_sessions(user["id"])
     sid = store.create_session(user["id"], "full", _ip(), _ua(), {"via": "tg", "tg": tg_user["id"]})
@@ -328,7 +330,7 @@ def _str(data, key, limit=200):
 
 
 def _wait_msg(sec):
-    return f"Слишком много попыток. Подождите {int(sec) + 1} с."
+    return tr("Too many attempts. Wait {sec} s.", sec=int(sec) + 1)
 
 
 @bp.post("/auth/login")
@@ -351,17 +353,17 @@ def auth_login():
                 fails = user["fails"] + 1
                 con.execute("UPDATE users SET fails=?, next_try=? WHERE id=?", (fails, time.time() + store.delay_for(fails), user["id"]))
             if fails in (store.SOFT_LOCK, store.HARD_LOCK):
-                _alert(f"Подбор пароля к аккаунту {user['username']}: {fails} неудач подряд, последняя с IP {_ip()}. "
-                       + ("Вход заблокирован на час." if fails == store.SOFT_LOCK else "Вход заблокирован до сброса: python manage.py reset " + user["username"]))
+                _alert(tr("Password guessing against account {user}: {fails} failures in a row, the last from IP {ip}.", user=user["username"], fails=fails, ip=_ip()) + " "
+                       + (tr("Sign-in is blocked for an hour.") if fails == store.SOFT_LOCK else tr("Sign-in is blocked until a reset: python manage.py reset {user}", user=user["username"])))
         store.log_event("login", False, user["id"] if user else None, username, _ip(), _ua(), "bad password or account")
-        return jsonify({"error": "Неверный логин или пароль."}), 401
+        return jsonify({"error": tr("Wrong login or password.")}), 401
     sid = store.create_session(user["id"], "pending", _ip(), _ua(), {"attempts": 0})
     store.log_event("password_ok", True, user["id"], username, _ip(), _ua())
     return _set_cookie(jsonify({"next": "code"}), sid)
 
 
 def _check_second_factor(user_id, code):
-    """Проверка кода 2FA или резервного кода. Возвращает (верно, по резервному коду). Неудачи учитываются в аккаунте."""
+    """Check of the 2FA code or a backup code. Returns (correct, by backup code). Failures are counted on the account."""
     with store.tx() as con:
         user = con.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
         step = store.totp_step_ok(store.decrypt_totp(user["id"], user["totp_enc"]), code, user["totp_last"])
@@ -381,7 +383,7 @@ def _check_second_factor(user_id, code):
 def auth_code():
     s = getattr(g, "session", None)
     if not s or s["stage"] != "pending":
-        return jsonify({"error": "Начните вход заново.", "restart": True}), 401
+        return jsonify({"error": tr("Start signing in again."), "restart": True}), 401
     user = store.get_user(s["user_id"])
     code = _str(_body(), "code", 40).strip()
     wait = max(store.throttle_wait("ip:" + _ip()), user["next_try"] - time.time())
@@ -394,10 +396,10 @@ def auth_code():
         store.log_event("code", False, user["id"], user["username"], _ip(), _ua())
         if attempts >= store.CODE_ATTEMPTS:
             store.delete_session(s["key"])
-            return _clear_cookie(make_response(jsonify({"error": "Слишком много неверных кодов. Войдите заново.", "restart": True}), 401))
+            return _clear_cookie(make_response(jsonify({"error": tr("Too many wrong codes. Sign in again."), "restart": True}), 401))
         store.update_session_data(s["key"], {"attempts": attempts})
-        return jsonify({"error": "Неверный код."}), 401
-    store.delete_session(s["key"])                                          # новый ID сессии после входа
+        return jsonify({"error": tr("Wrong code.")}), 401
+    store.delete_session(s["key"])                                          # a new session ID after sign-in
     store.throttle_ok("ip:" + _ip())
     sid = store.create_session(user["id"], "full", _ip(), _ua())
     left = len(json.loads(store.get_user(user["id"])["backup"]))
@@ -407,10 +409,10 @@ def auth_code():
 
 @bp.post("/auth/unlock")
 def auth_unlock():
-    """Сессия закрыта после 10 минут бездействия: открывается кодом 2FA, пароль не нужен. 5 неверных кодов: вход заново с паролем."""
+    """The session is locked after 10 minutes of inactivity: it is opened with the 2FA code, no password needed. 5 wrong codes: sign in again with the password."""
     s = getattr(g, "session", None)
     if not s or s["stage"] != "full" or not s.get("locked"):
-        return jsonify({"error": "Нужен полный вход.", "restart": True}), 401
+        return jsonify({"error": tr("Full sign-in required."), "restart": True}), 401
     user = store.get_user(s["user_id"])
     code = _str(_body(), "code", 40).strip()
     wait = max(store.throttle_wait("ip:" + _ip()), user["next_try"] - time.time())
@@ -423,9 +425,9 @@ def auth_unlock():
         store.log_event("unlock", False, user["id"], user["username"], _ip(), _ua())
         if attempts >= store.CODE_ATTEMPTS:
             store.delete_session(s["key"])
-            return _clear_cookie(make_response(jsonify({"error": "Слишком много неверных кодов. Войдите заново.", "restart": True}), 401))
+            return _clear_cookie(make_response(jsonify({"error": tr("Too many wrong codes. Sign in again."), "restart": True}), 401))
         store.update_session_data(s["key"], dict(s["data"], unlock_attempts=attempts))
-        return jsonify({"error": "Неверный код."}), 401
+        return jsonify({"error": tr("Wrong code.")}), 401
     store.throttle_ok("ip:" + _ip())
     store.update_session_data(s["key"], dict(s["data"], unlock_attempts=0))
     store.unlock_session(s["key"])
@@ -444,7 +446,7 @@ def auth_logout():
 
 
 def _setup_start(token_row, user_id, username):
-    """Создаёт секрет 2FA (ещё не включён) и временную сессию настройки. Возвращает ответ с QR."""
+    """Creates a 2FA secret (not enabled yet) and a temporary set-up session. Returns a response with a QR code."""
     secret = store.new_totp_secret()
     sid = store.create_session(user_id, "setup", _ip(), _ua(), {"secret_enc": store.encrypt_totp(user_id, secret), "token": token_row["th"]})
     uri = store.totp_uri(secret, username)
@@ -453,7 +455,7 @@ def _setup_start(token_row, user_id, username):
 
 @bp.post("/auth/invite")
 def auth_invite():
-    """Шаг 1 приглашения: логин и пароль. Аккаунт создаётся неактивным, пока не подтверждена 2FA."""
+    """Invitation step 1: login and password. The account is created inactive until 2FA is confirmed."""
     data = _body()
     token = _str(data, "token", 100)
     wait = store.throttle_wait("ip:" + _ip())
@@ -462,26 +464,26 @@ def auth_invite():
     row = store.peek_token(token)
     if not row or row["kind"] != "invite":
         store.throttle_fail("ip:" + _ip())
-        return jsonify({"error": "Приглашение недействительно или уже использовано."}), 400
+        return jsonify({"error": tr("The invitation is invalid or already used.")}), 400
     username = store.normalize_username(_str(data, "username", 64))
     password = _str(data, "password", 200)
     if not username:
-        return jsonify({"error": "Логин: 3–32 символа, латиница, цифры, точка, дефис, подчёркивание."}), 400
+        return jsonify({"error": tr("Login: 3-32 characters, Latin letters, digits, dot, hyphen, underscore.")}), 400
     problem = store.password_problem(password, username)
     if problem:
         return jsonify({"error": problem}), 400
     with store.tx() as con:
         fresh = con.execute("SELECT * FROM tokens WHERE th=?", (row["th"],)).fetchone()
         if fresh["used"] or fresh["expires"] < time.time():
-            return jsonify({"error": "Приглашение недействительно или уже использовано."}), 400
-        if fresh["user_id"]:                                    # приглашение уже начали: продолжить может только тот же логин
+            return jsonify({"error": tr("The invitation is invalid or already used.")}), 400
+        if fresh["user_id"]:                                    # the invitation was already started: only the same login can continue
             prev = con.execute("SELECT * FROM users WHERE id=?", (fresh["user_id"],)).fetchone()
             if not prev or prev["username"].lower() != username or prev["active"]:
-                return jsonify({"error": "Приглашение уже используется."}), 400
+                return jsonify({"error": tr("The invitation is already in use.")}), 400
             user_id = prev["id"]
         else:
             if con.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
-                return jsonify({"error": "Такой логин уже занят."}), 400
+                return jsonify({"error": tr("This login is already taken.")}), 400
             user_id = con.execute("INSERT INTO users (username, role, created) VALUES (?,?,?)", (username, fresh["role"], int(time.time()))).lastrowid
             con.execute("UPDATE tokens SET user_id=? WHERE th=?", (user_id, row["th"]))
         con.execute("UPDATE users SET pw_hash=?, pw_changed=? WHERE id=?", (store.hash_password(user_id, password), int(time.time()), user_id))
@@ -491,17 +493,17 @@ def auth_invite():
 
 @bp.post("/auth/reset")
 def auth_reset():
-    """Ссылка сброса 2FA от администратора: пароль подтверждает личность, дальше новая настройка 2FA."""
+    """2FA reset link from the administrator: the password confirms identity, then a new 2FA set-up follows."""
     data = _body()
     row = store.peek_token(_str(data, "token", 100))
     if store.throttle_wait("ip:" + _ip()) > 0:
-        return jsonify({"error": "Слишком много попыток, подождите."}), 429
+        return jsonify({"error": tr("Too many attempts, please wait.")}), 429
     if not row or row["kind"] != "reset":
         store.throttle_fail("ip:" + _ip())
-        return jsonify({"error": "Ссылка недействительна или уже использована."}), 400
+        return jsonify({"error": tr("The link is invalid or already used.")}), 400
     user = store.get_user(row["user_id"])
     new_password = _str(data, "new_password", 200)
-    if new_password:                                       # сброс пароля: новый пароль задаёт сам пользователь
+    if new_password:                                       # password reset: the user sets the new password themselves
         problem = store.password_problem(new_password, user["username"])
         if problem:
             return jsonify({"error": problem}), 400
@@ -510,17 +512,17 @@ def auth_reset():
     elif not store.check_password(user, _str(data, "password", 200)):
         store.throttle_fail("ip:" + _ip())
         store.log_event("reset_2fa", False, user["id"], user["username"], _ip(), _ua(), "bad password")
-        return jsonify({"error": "Неверный пароль."}), 401
+        return jsonify({"error": tr("Wrong password.")}), 401
     store.delete_user_sessions(user["id"])
     return _setup_start(row, user["id"], user["username"])
 
 
 @bp.post("/auth/confirm")
 def auth_confirm():
-    """Шаг 2: первый верный код включает 2FA, приглашение/ссылка гасится, выдаются 10 резервных кодов, создаётся сессия."""
+    """Step 2: the first correct code enables 2FA, the invitation/link is consumed, 10 backup codes are issued, a session is created."""
     s = getattr(g, "session", None)
     if not s or s["stage"] != "setup":
-        return jsonify({"error": "Начните заново по ссылке.", "restart": True}), 401
+        return jsonify({"error": tr("Start over from the link."), "restart": True}), 401
     code = _str(_body(), "code", 20)
     secret = store.decrypt_totp(s["user_id"], s["data"]["secret_enc"])
     step = store.totp_step_ok(secret, code, 0)
@@ -528,14 +530,14 @@ def auth_confirm():
         attempts = s["data"].get("attempts", 0) + 1
         if attempts >= store.CODE_ATTEMPTS:
             store.delete_session(s["key"])
-            return jsonify({"error": "Слишком много неверных кодов. Откройте ссылку заново.", "restart": True}), 401
+            return jsonify({"error": tr("Too many wrong codes. Open the link again."), "restart": True}), 401
         store.update_session_data(s["key"], dict(s["data"], attempts=attempts))
-        return jsonify({"error": "Код не подошёл. Проверьте время на телефоне и введите новый код."}), 401
+        return jsonify({"error": tr("The code did not fit. Check the time on your phone and enter a new code.")}), 401
     codes, hashes = store.new_backup_codes()
     with store.tx() as con:
         tok = con.execute("SELECT * FROM tokens WHERE th=?", (s["data"]["token"],)).fetchone()
         if not tok or tok["used"] or tok["expires"] < time.time():
-            return jsonify({"error": "Ссылка уже использована.", "restart": True}), 400
+            return jsonify({"error": tr("The link has already been used."), "restart": True}), 400
         con.execute("UPDATE tokens SET used=? WHERE th=?", (int(time.time()), tok["th"]))
         con.execute("UPDATE users SET totp_enc=?, totp_last=?, backup=?, active=1, fails=0, code_fails=0, next_try=0 WHERE id=?",
                     (store.encrypt_totp(s["user_id"], secret), step, json.dumps(hashes), s["user_id"]))
@@ -545,15 +547,15 @@ def auth_confirm():
     return _set_cookie(jsonify({"ok": True, "backup_codes": codes}), sid)
 
 
-# ---------- аккаунт (нужна полная сессия) ----------
+# ---------- account (a full session is required) ----------
 
 def _reauth(user, data):
-    """Повторное подтверждение: текущий пароль и код 2FA (или резервный код)."""
+    """Re-confirmation: the current password and the 2FA code (or a backup code)."""
     if store.throttle_wait("acct:" + str(user["id"])) > 0:
-        return "Слишком много попыток, подождите."
+        return tr("Too many attempts, please wait.")
     if not store.check_password(user, _str(data, "current_password", 200)):
         store.throttle_fail("acct:" + str(user["id"]))
-        return "Неверный текущий пароль."
+        return tr("Wrong current password.")
     code = _str(data, "code", 40)
     with store.tx() as con:
         fresh = con.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
@@ -564,7 +566,7 @@ def _reauth(user, data):
             step = 1
     if not step:
         store.throttle_fail("acct:" + str(user["id"]))
-        return "Неверный код 2FA."
+        return tr("Wrong 2FA code.")
     store.throttle_ok("acct:" + str(user["id"]))
     return ""
 
@@ -578,7 +580,7 @@ def _me():
 def account():
     user = _me()
     if not user:
-        return jsonify({"error": "Нет аккаунта."}), 403
+        return jsonify({"error": tr("No account.")}), 403
     key = current()["key"]
     sessions = [{"id": x["sid"][:16], "current": x["sid"] == key, "created": x["created"], "seen": x["seen"], "ip": x["ip"], "ua": x["ua"][:120]}
                 for x in store.user_sessions(user["id"])]
@@ -601,7 +603,7 @@ def account_password():
         return jsonify({"error": err}), 403
     with store.tx() as con:
         con.execute("UPDATE users SET pw_hash=?, pw_changed=? WHERE id=?", (store.hash_password(user["id"], new), int(time.time()), user["id"]))
-    store.delete_user_sessions(user["id"])                       # завершает все сессии, текущая получает новый ID
+    store.delete_user_sessions(user["id"])                       # ends all sessions, the current one gets a new ID
     sid = store.create_session(user["id"], "full", _ip(), _ua())
     store.log_event("password_change", True, user["id"], user["username"], _ip(), _ua())
     fresh = store.load_session(sid)
@@ -613,10 +615,10 @@ def account_username():
     user, data = _me(), _body()
     new = store.normalize_username(_str(data, "new_username", 64))
     if not new:
-        return jsonify({"error": "Логин: 3–32 символа, латиница, цифры, точка, дефис, подчёркивание."}), 400
+        return jsonify({"error": tr("Login: 3-32 characters, Latin letters, digits, dot, hyphen, underscore.")}), 400
     other = store.get_user(username=new)
     if other and other["id"] != user["id"]:
-        return jsonify({"error": "Такой логин уже занят."}), 400
+        return jsonify({"error": tr("This login is already taken.")}), 400
     err = _reauth(user, data)
     if err:
         store.log_event("username_change", False, user["id"], user["username"], _ip(), _ua(), err)
@@ -625,7 +627,7 @@ def account_username():
         with store.tx() as con:
             con.execute("UPDATE users SET username=? WHERE id=?", (new, user["id"]))
     except Exception:
-        return jsonify({"error": "Такой логин уже занят."}), 400
+        return jsonify({"error": tr("This login is already taken.")}), 400
     store.log_event("username_change", True, user["id"], new, _ip(), _ua(), "from " + user["username"])
     return jsonify({"ok": True, "username": new})
 
@@ -648,7 +650,7 @@ def account_close_session():
     user = _me()
     target = _str(_body(), "id", 40)
     closed = 0
-    for x in store.user_sessions(user["id"]):                    # только свои сессии: чужой ID просто не найдётся
+    for x in store.user_sessions(user["id"]):                    # own sessions only: someone else's ID simply will not be found
         if (target == "others" and x["sid"] != current()["key"]) or (target and x["sid"].startswith(target) and len(target) >= 16):
             store.delete_session(x["sid"])
             closed += 1
@@ -656,10 +658,10 @@ def account_close_session():
     return jsonify({"closed": closed})
 
 
-# ---------- журналы порциями ----------
+# ---------- logs in portions ----------
 
 def _log_page(user_id=None):
-    """25 записей журнала старше ?before=ID (без него: самые новые). Для своего журнала только свои записи."""
+    """25 log entries older than ?before=ID (without it: the newest ones). For one's own log, only one's own entries."""
     try:
         before = int(request.args.get("before", "0") or 0)
     except ValueError:
@@ -679,7 +681,7 @@ def _log_page(user_id=None):
 def account_log():
     user = _me()
     if not user:
-        return jsonify({"error": "Нет аккаунта."}), 403
+        return jsonify({"error": tr("No account.")}), 403
     return _log_page(user["id"])
 
 
@@ -688,7 +690,7 @@ def admin_log():
     return _log_page()
 
 
-# ---------- удаление аккаунта ----------
+# ---------- account deletion ----------
 
 def _delete_user(user_id):
     with store.tx() as con:
@@ -700,26 +702,26 @@ def _delete_user(user_id):
 
 @bp.post("/api/account/delete")
 def account_delete():
-    """Пользователь удаляет свой аккаунт сам: пароль и код 2FA. Администратора так удалить нельзя."""
+    """A user deletes their own account: password and 2FA code. An administrator cannot be deleted this way."""
     user, data = _me(), _body()
     if not user:
-        return jsonify({"error": "Нет аккаунта."}), 403
+        return jsonify({"error": tr("No account.")}), 403
     if user["role"] == "admin":
-        return jsonify({"error": "Аккаунт администратора удалить нельзя."}), 400
+        return jsonify({"error": tr("An administrator account cannot be deleted.")}), 400
     err = _reauth(user, data)
     if err:
         store.log_event("account_delete", False, user["id"], user["username"], _ip(), _ua(), err)
         return jsonify({"error": err}), 403
     store.log_event("account_delete", True, user["id"], user["username"], _ip(), _ua())
     _delete_user(user["id"])
-    _alert(f"Пользователь {user['username']} удалил свой аккаунт (IP {_ip()}).")
+    _alert(tr("User {user} deleted their own account (IP {ip}).", user=user["username"], ip=_ip()))
     return _clear_cookie(jsonify({"ok": True}))
 
 
-# ---------- ключи доступа (passkey: Face ID / Touch ID) ----------
+# ---------- access keys (passkey: Face ID / Touch ID) ----------
 
 def _rp():
-    """ID сайта для ключей и точный адрес, с которого браузер их предъявляет. Хост уже проверен в guard()."""
+    """The site ID for keys and the exact address from which the browser presents them. The host has already been checked in guard()."""
     host = (request.host or "").lower()
     return host.split(":")[0], ("https://" if SECURE else "http://") + host
 
@@ -730,30 +732,30 @@ def _pk_name():
         if needle in ua:
             browser = "Chrome" if "Chrome/" in ua and "Edg/" not in ua else "Safari" if "Safari/" in ua else ""
             return name + (" · " + browser if browser else "")
-    return "Ключ"
+    return tr("Key")
 
 
 @bp.get("/api/account/passkeys")
 def account_passkeys():
     user = _me()
     if not user:
-        return jsonify({"error": "Нет аккаунта."}), 403
+        return jsonify({"error": tr("No account.")}), 403
     return jsonify({"passkeys": [{"id": p["id"], "name": p["name"], "created": p["created"], "last_used": p["last_used"]} for p in store.passkeys(user["id"])]})
 
 
 @bp.post("/api/account/passkeys/begin")
 def account_passkey_begin():
-    """Добавить ключ: подтверждение кодом 2FA (сессию могли угнать, а ключ дал бы вечный вход)."""
+    """Add a key: confirmation with a 2FA code (the session could have been hijacked, and a key would give permanent sign-in)."""
     user, data = _me(), _body()
     if not user:
-        return jsonify({"error": "Нет аккаунта."}), 403
+        return jsonify({"error": tr("No account.")}), 403
     if store.throttle_wait("acct:" + str(user["id"])) > 0:
-        return jsonify({"error": "Слишком много попыток, подождите."}), 429
+        return jsonify({"error": tr("Too many attempts, please wait.")}), 429
     good, _ = _check_second_factor(user["id"], _str(data, "code", 40).strip())
     if not good:
         store.throttle_fail("acct:" + str(user["id"]))
         store.log_event("passkey_add", False, user["id"], user["username"], _ip(), _ua(), "bad code")
-        return jsonify({"error": "Неверный код 2FA."}), 403
+        return jsonify({"error": tr("Wrong 2FA code.")}), 403
     store.throttle_ok("acct:" + str(user["id"]))
     rp_id, _ = _rp()
     ticket, challenge = passkey.new_challenge("reg", user["id"])
@@ -766,21 +768,21 @@ def account_passkey_begin():
 def account_passkey_finish():
     user, data = _me(), _body()
     if not user:
-        return jsonify({"error": "Нет аккаунта."}), 403
+        return jsonify({"error": tr("No account.")}), 403
     rp_id, origin = _rp()
     try:
         challenge = passkey.take_challenge(_str(data, "ticket", 64), "reg", user["id"])
         cred_id, der, alg, count = passkey.verify_registration(data.get("credential"), challenge, origin, rp_id)
     except passkey.PasskeyError as e:
         store.log_event("passkey_add", False, user["id"], user["username"], _ip(), _ua(), str(e)[:100])
-        return jsonify({"error": "Ключ не добавлен: " + str(e)}), 400
+        return jsonify({"error": tr("The key was not added: {err}", err=str(e))}), 400
     if store.passkey_by_cred(cred_id):
-        return jsonify({"error": "Этот ключ уже добавлен."}), 400
+        return jsonify({"error": tr("This key has already been added.")}), 400
     if len(store.passkeys(user["id"])) >= 10:
-        return jsonify({"error": "Не больше 10 ключей. Удалите ненужный."}), 400
+        return jsonify({"error": tr("No more than 10 keys. Delete one you do not need.")}), 400
     store.add_passkey(user["id"], cred_id, der, alg, count, _str(data, "name", 60).strip() or _pk_name())
     store.log_event("passkey_add", True, user["id"], user["username"], _ip(), _ua())
-    _alert(f"К аккаунту {user['username']} добавлен ключ входа (Face ID / Touch ID) с IP {_ip()}.")
+    _alert(tr("A sign-in key (Face ID / Touch ID) was added to account {user} from IP {ip}.", user=user["username"], ip=_ip()))
     return account_passkeys()
 
 
@@ -788,7 +790,7 @@ def account_passkey_finish():
 def account_passkey_delete(row_id):
     user = _me()
     if not user:
-        return jsonify({"error": "Нет аккаунта."}), 403
+        return jsonify({"error": tr("No account.")}), 403
     n = store.delete_passkey(user["id"], row_id)
     store.log_event("passkey_delete", bool(n), user["id"], user["username"], _ip(), _ua(), str(row_id))
     return account_passkeys()
@@ -796,18 +798,18 @@ def account_passkey_delete(row_id):
 
 @bp.post("/auth/passkey/begin")
 def auth_passkey_begin():
-    """Вход или разблокировка по ключу: браузер сам предложит ключи этого сайта (Face ID / Touch ID)."""
+    """Sign-in or unlock with a key: the browser itself offers the keys of this site (Face ID / Touch ID)."""
     if store.throttle_wait("ip:" + _ip()) > 0:
-        return jsonify({"error": "Слишком много попыток, подождите."}), 429
+        return jsonify({"error": tr("Too many attempts, please wait.")}), 429
     rp_id, _ = _rp()
     s = getattr(g, "session", None)
     locked = bool(s and s["stage"] == "full" and s.get("locked"))
-    pending = bool(s and s["stage"] == "pending")                 # пароль уже введён: ключ вместо кода 2FA, только ключи этого аккаунта
+    pending = bool(s and s["stage"] == "pending")                 # the password is already entered: a key instead of the 2FA code, only this account's keys
     bound = locked or pending
     ticket, challenge = passkey.new_challenge("unlock" if locked else "login", s["user_id"] if bound else None)
     allow = [p["cred_id"] for p in store.passkeys(s["user_id"])] if bound else None
     if bound and not allow:
-        return jsonify({"error": "У этого аккаунта ещё нет ключей входа. Введите код и добавьте ключ в настройках (Аккаунт)."}), 400
+        return jsonify({"error": tr("This account has no sign-in keys yet. Enter the code and add a key in the settings (Account).")}), 400
     return jsonify({"ticket": ticket, "options": passkey.login_options(rp_id, challenge, allow)})
 
 
@@ -820,29 +822,29 @@ def auth_passkey_finish():
     locked = bool(s and s["stage"] == "full" and s.get("locked"))
     bound = locked or bool(s and s["stage"] == "pending")
     if store.throttle_wait("ip:" + _ip()) > 0:
-        return jsonify({"error": "Слишком много попыток, подождите."}), 429
+        return jsonify({"error": tr("Too many attempts, please wait.")}), 429
     row = store.passkey_by_cred(cred.get("id")) if isinstance(cred, dict) and isinstance(cred.get("id"), str) else None
     try:
         challenge = passkey.take_challenge(_str(data, "ticket", 64), "unlock" if locked else "login", s["user_id"] if bound else None)
         if not row:
-            raise passkey.PasskeyError("Этот ключ не привязан ни к одному аккаунту. Войдите паролем и добавьте ключ в настройках.")
+            raise passkey.PasskeyError(tr("This key is not linked to any account. Sign in with a password and add a key in the settings."))
         if bound and row["user_id"] != s["user_id"]:
-            raise passkey.PasskeyError("Это ключ другого аккаунта.")
+            raise passkey.PasskeyError(tr("This is another account's key."))
         resp = cred.get("response")
         handle = resp.get("userHandle") if isinstance(resp, dict) else None
         if handle and passkey.unb64u(handle) != passkey.user_handle(row["user_id"]):
-            raise passkey.PasskeyError("Ключ не совпал с аккаунтом.")
+            raise passkey.PasskeyError(tr("The key did not match the account."))
         count = passkey.verify_login(cred, challenge, origin, rp_id, row["pubkey"], row["alg"], row["sign_count"])
     except passkey.PasskeyError as e:
         store.throttle_fail("ip:" + _ip())
         store.log_event("passkey_login", False, row["user_id"] if row else None, "", _ip(), _ua(), str(e)[:100])
         return jsonify({"error": str(e)}), 401
     user = store.get_user(row["user_id"])
-    # user["fails"] не проверяется: подпись ключа уже проверена выше, а fails считает неудачные ПАРОЛИ, которые
-    # удалённый аноним может набить любому логину и тем самым запереть владельца ключа. Успешный вход обнуляет fails ниже.
+    # user["fails"] is not checked: the key signature was already verified above, and fails counts failed PASSWORDS, which
+    # a remote anonymous party could pile onto any login and thereby lock out the key owner. A successful sign-in resets fails below.
     if not user or not user["active"] or user["blocked"]:
         store.log_event("passkey_login", False, row["user_id"], user["username"] if user else "", _ip(), _ua(), "account disabled")
-        return jsonify({"error": "Вход для этого аккаунта закрыт."}), 403
+        return jsonify({"error": tr("Sign-in for this account is closed.")}), 403
     store.touch_passkey(row["id"], count)
     store.throttle_ok("ip:" + _ip())
     with store.tx() as con:
@@ -858,7 +860,7 @@ def auth_passkey_finish():
     return _set_cookie(jsonify({"ok": True}), sid)
 
 
-# ---------- администратор ----------
+# ---------- administrator ----------
 
 @bp.get("/api/admin/users")
 def admin_users():
@@ -871,7 +873,7 @@ def admin_users():
 def admin_invite():
     role = _str(_body(), "role", 10)
     if role not in store.ROLES:
-        return jsonify({"error": "Неизвестная роль."}), 400
+        return jsonify({"error": tr("Unknown role.")}), 400
     note = _str(_body(), "note", 100)
     token = store.create_token("invite", role=role, note=note, created_by=current()["user_id"])
     store.log_event("admin_invite", True, current()["user_id"], current()["username"], _ip(), _ua(), f"role={role} {note}")
@@ -883,30 +885,30 @@ def admin_user_action(user_id, action):
     me = current()
     user = store.get_user(user_id)
     if not user:
-        return jsonify({"error": "Нет такого пользователя."}), 404
+        return jsonify({"error": tr("No such user.")}), 404
     if action in ("block", "unblock"):
         if user_id == me["user_id"]:
-            return jsonify({"error": "Себя заблокировать нельзя."}), 400
+            return jsonify({"error": tr("You cannot block yourself.")}), 400
         with store.tx() as con:
             con.execute("UPDATE users SET blocked=?, fails=0, next_try=0 WHERE id=?", (1 if action == "block" else 0, user_id))
         if action == "block":
             store.delete_user_sessions(user_id)
         result = {"ok": True}
-    elif action == "delete":                                # полное удаление: только не администратора
+    elif action == "delete":                                # full deletion: not for an administrator
         if user["role"] == "admin" or user_id == me["user_id"]:
-            return jsonify({"error": "Администратора удалить нельзя."}), 400
+            return jsonify({"error": tr("An administrator cannot be deleted.")}), 400
         _delete_user(user_id)
         result = {"ok": True}
-    elif action == "reset":                                 # новая ссылка: пользователь сам задаёт пароль и заново настраивает 2FA
+    elif action == "reset":                                 # a new link: the user sets the password themselves and sets up 2FA again
         with store.tx() as con:
             con.execute("UPDATE users SET fails=0, next_try=0 WHERE id=?", (user_id,))
         store.delete_user_sessions(user_id)
-        with store.tx() as con:                             # ключи доступа тоже: после сброса входят заново и добавляют ключи сами
+        with store.tx() as con:                             # access keys too: after a reset they sign in again and add keys themselves
             con.execute("DELETE FROM passkeys WHERE user_id=?", (user_id,))
         token = store.create_token("reset", role=user["role"], user_id=user_id, created_by=me["user_id"])
         result = {"link": (PUBLIC_URL or request.host_url.rstrip("/")) + "/reset/" + token, "expires_hours": 24}
     else:
-        return jsonify({"error": "Неизвестное действие."}), 404
+        return jsonify({"error": tr("Unknown action.")}), 404
     store.log_event("admin_" + action, True, me["user_id"], me["username"], _ip(), _ua(), "user=" + user["username"])
     return jsonify(result)
 
@@ -919,7 +921,7 @@ def admin_revoke(link_id):
 
 
 def _ensure_secrets():
-    """Если в .env ещё нет секретов входа, они создаются (один раз). На сервере их создаёт manage.py init-secrets."""
+    """If .env has no sign-in secrets yet, they are created (once). On a server they are created by manage.py init-secrets."""
     if len(os.getenv("AUTH_PEPPER", "")) >= 32 and len(os.getenv("AUTH_ENC_KEY", "")) >= 32:
         return
     import base64
@@ -942,25 +944,25 @@ def _ensure_secrets():
 
 
 def install(app):
-    """Подключает вход к приложению: проверка в каждом запросе, заголовки, маршруты."""
+    """Attaches sign-in to the app: a check on every request, headers, routes."""
     from werkzeug.middleware.proxy_fix import ProxyFix
-    if os.getenv("AUTH_BEHIND_PROXY", "") == "1":            # доверяем только своему прокси (Caddy на этом же сервере)
+    if os.getenv("AUTH_BEHIND_PROXY", "") == "1":            # we trust only our own proxy (Caddy on this same server)
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0)
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=SECURE, SESSION_COOKIE_SAMESITE="Strict")
     _ensure_secrets()
     store.db()
     store.cleanup()
-    if not store.count_admins():                         # первый запуск: администратора ещё нет
+    if not store.count_admins():                         # first start: there is no administrator yet
         if PUBLIC_URL or os.getenv("AUTH_BEHIND_PROXY", "") == "1":
-            token = store.create_token("invite", role="admin", note="первый администратор (запуск)")
-            print("\n=== Администратора ещё нет. ===\nОткройте ссылку (действует 24 часа, один раз) и задайте логин, пароль и 2FA:\n"
-                  + (PUBLIC_URL or "https://<ваш-домен>") + "/invite/" + token
-                  + "\nНовая ссылка: python manage.py create-admin\n", flush=True)
+            token = store.create_token("invite", role="admin", note="first administrator (start)")
+            print("\n=== There is no administrator yet. ===\nOpen the link (valid for 24 hours, single use) and set the login, password and 2FA:\n"
+                  + (PUBLIC_URL or "https://<your-domain>") + "/invite/" + token
+                  + "\nNew link: python manage.py create-admin\n", flush=True)
         else:
             _port = os.getenv("AICHAT_PORT", "") or str(__import__("config").PORT)
-            print(f"\n=== Администратора ещё нет. ===\nОткройте http://127.0.0.1:{_port} в браузере на этом компьютере: "
-                  "там сразу откроется создание администратора (логин, пароль от 12 символов и 2FA).\n", flush=True)
-    from . import code_files  # noqa: F401  (маршруты «Файлы проекта» регистрируются на bp)
+            print(f"\n=== There is no administrator yet. ===\nOpen http://127.0.0.1:{_port} in a browser on this computer: "
+                  "the administrator creation form (login, a password of 12+ characters and 2FA) opens right away.\n", flush=True)
+    from . import code_files  # noqa: F401  (the "Project files" routes are registered on bp)
     app.register_blueprint(bp)
     app.before_request(guard)
     app.after_request(headers)

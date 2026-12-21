@@ -1,8 +1,8 @@
-"""Дополнительные данные к записям истории окон (chat_log.json остаётся как был).
+"""Extra data for window history entries (chat_log.json stays as it was).
 
-Здесь хранится то, чего нет в chat_log: токены, стоимость и время ответа модели по каждой записи,
-а также записи, которые заменил повторный запрос «Спросить модель» (ответ из кэша пропадает из окна).
-Файл chat_meta.json лежит рядом с остальными данными и переживает перезапуск.
+Holds what chat_log does not: tokens, cost and model response time for each entry,
+plus entries replaced by a repeated "Ask the model" request (the cached answer disappears from the window).
+The file chat_meta.json sits next to the other data and survives a restart.
 """
 import json
 import os
@@ -11,7 +11,7 @@ import threading
 import config
 
 FILE = config.DATA_DIR / "chat_meta.json"
-MAX_STATS = 5000      # старше не нужны: историю окон всё равно показываем кусками
+MAX_STATS = 5000      # older ones are not needed: window history is shown in chunks anyway
 MAX_HIDDEN = 2000
 _lock = threading.Lock()
 
@@ -27,7 +27,7 @@ def _load():
             if isinstance(saved.get("hidden"), list):
                 data["hidden"] = saved["hidden"]
         except (ValueError, OSError, AttributeError):
-            pass   # испорченный файл не должен ломать историю: начинаем с чистого
+            pass   # a corrupted file must not break the history: start clean
     return data
 
 
@@ -39,17 +39,17 @@ def _save(data):
 
 
 def set_stats(entry_id, stats):
-    """Запоминает расход и время ответа для записи истории."""
+    """Remembers the usage and response time for a history entry."""
     with _lock:
         data = _load()
         data["stats"][str(entry_id)] = stats
-        while len(data["stats"]) > MAX_STATS:          # словарь помнит порядок: сначала уходят самые старые
+        while len(data["stats"]) > MAX_STATS:          # a dict keeps insertion order: the oldest go first
             data["stats"].pop(next(iter(data["stats"])))
         _save(data)
 
 
 def used_sources(entry_ids):
-    """Названия шаблонов и сохранённых ответов, которые уже подставлялись в запросы этих записей."""
+    """Names of templates and saved answers that were already inserted into the requests of these entries."""
     stats = _load()["stats"]
     out = set()
     for i in entry_ids:
@@ -60,7 +60,7 @@ def used_sources(entry_ids):
 
 
 def hide(entry_id):
-    """Прячет запись: её заменил повторный запрос к модели."""
+    """Hides an entry: it was replaced by a repeated model request."""
     with _lock:
         data = _load()
         key = str(entry_id)
@@ -71,13 +71,13 @@ def hide(entry_id):
 
 
 def hidden_ids():
-    """Номера записей, которые заменил повторный запрос (в контекст диалога не попадают)."""
+    """Numbers of entries replaced by a repeated request (they do not enter the conversation context)."""
     with _lock:
         return set(_load()["hidden"])
 
 
 def decorate(view):
-    """Ответ chat_log.view(...): убирает скрытые записи и добавляет к остальным stats."""
+    """Takes the result of chat_log.view(...): removes hidden entries and adds stats to the rest."""
     if not isinstance(view, dict) or not isinstance(view.get("entries"), list):
         return view
     with _lock:
@@ -85,7 +85,7 @@ def decorate(view):
     hidden = set(data["hidden"])
     try:
         from support import feedback
-        rated = feedback.scores()                 # оценка из «Оценить ответ» показывается рядом с записью
+        rated = feedback.scores()                 # the rating from "Rate answer" is shown next to the entry
     except Exception:
         rated = {}
     out = []

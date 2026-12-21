@@ -1,8 +1,8 @@
-"""Настройки, которые меняются из интерфейса (раздел «Настройки»).
+"""Settings that are changed from the UI (the "Settings" section).
 
-Значения по умолчанию лежат в config.py. Всё, что изменено в интерфейсе,
-сохраняется в settings.json и при запуске накладывается поверх config.py.
-Ключ API сохраняется в .env.
+Default values live in config.py. Everything changed in the UI
+is saved to settings.json and applied on top of config.py at start-up.
+The API key is saved to .env.
 """
 import json
 import os
@@ -10,18 +10,19 @@ import os
 from dotenv import set_key
 
 import config
+from services.i18n import tr
 
-# Цвета (палитры) и дизайн (стиль) выбираются отдельно. Списки должны совпадать с index.html.
-# Оставлены только основные варианты: стили Apple и Studio, навигация слева, окно чата iMessage или Telegram.
+# Colours (palettes) and design (style) are chosen separately. The lists must match index.html.
+# Only the main options are kept: Apple and Studio styles, left navigation, iMessage or Telegram chat window.
 THEMES = (
-    "auto",                                                                                    # как в системе
-    "light", "sand", "ocean", "cream", "apple", "paper", "coffee", "studio",                   # светлые
-    "dark", "sand-dark", "ocean-dark", "cream-dark", "apple-dark", "paper-dark", "coffee-dark", "studio-dark",  # тёмные пары
+    "auto",                                                                                    # follow the system
+    "light", "sand", "ocean", "cream", "apple", "paper", "coffee", "studio",                   # light
+    "dark", "sand-dark", "ocean-dark", "cream-dark", "apple-dark", "paper-dark", "coffee-dark", "studio-dark",  # dark pairs
 )
 STYLES = ("apple", "studio")
 NAVS = ("left",)
 CHATS = ("imessage", "telegram")
-LENGTHS = ("rules", "short", "medium", "long", "full", "custom")   # custom: свой диапазон
+LENGTHS = ("rules", "short", "medium", "long", "full", "custom")   # custom: own range
 DEPTHS = ("short", "normal", "deep")
 CACHE_TTLS = ("5m", "1h")
 PROVIDER_RE = __import__("re").compile(r"^(sort:(price|throughput|latency)|[A-Za-z0-9][\w.\-]{0,59})$")
@@ -32,10 +33,10 @@ WIDTHS = ("auto", "narrow", "wide")
 CHOICES = {"THEME": THEMES, "STYLE": STYLES, "NAV": NAVS, "CHAT": CHATS,
            "FONT": FONTS, "DENSITY": DENSITIES, "RADIUS": RADII, "WIDTH": WIDTHS,
            "CHAT_LENGTH": LENGTHS, "EMAIL_LENGTH": LENGTHS, "PROMPT_CACHE_TTL": CACHE_TTLS}
-# пустая модель ассистента или служебная = основная; пустой провайдер = автоматически
+# empty assistant or service model = main model; empty provider = automatic
 MAY_BE_EMPTY = {"THINK_MODEL", "TELEGRAM_PROXY", "ASSISTANT_MODEL", "FAST_MODEL", "PROVIDER", "FALLBACK_MODEL", "UPDATE_URL", "UPDATE_REPO"}
 
-# значения по умолчанию, config.py трогать не нужно
+# default values, no need to touch config.py
 for _name, _default in (("THEME", "auto"), ("STYLE", "apple"), ("NAV", "left"), ("CHAT", "imessage"),
                         ("FONT", "auto"), ("DENSITY", "auto"), ("RADIUS", "auto"), ("WIDTH", "auto"),
                         ("CHAT_LENGTH_MIN", 300), ("CHAT_LENGTH_MAX", 800), ("EMAIL_SENTENCES_MIN", 5), ("EMAIL_SENTENCES_MAX", 8),
@@ -49,7 +50,7 @@ for _name, _default in (("THEME", "auto"), ("STYLE", "apple"), ("NAV", "left"), 
 SETTINGS_FILE = config.DATA_DIR / "settings.json"
 ENV_FILE = config.BASE_DIR / ".env"
 
-# Что можно менять: имя в config.py -> (тип, минимум, максимум)
+# What can be changed: name in config.py -> (type, minimum, maximum)
 EDITABLE = {
     "MODEL": (str, None, None),
     "TEMPERATURE": (float, 0, 2),
@@ -99,7 +100,7 @@ EDITABLE = {
 
 
 def load():
-    """Вызывается при запуске: накладывает settings.json на config.py."""
+    """Called at start-up: applies settings.json on top of config.py."""
     if not SETTINGS_FILE.exists():
         return
     with open(SETTINGS_FILE, encoding="utf-8") as f:
@@ -108,7 +109,7 @@ def load():
         if name not in EDITABLE:
             continue
         if name in CHOICES and value not in CHOICES[name]:
-            continue   # устаревшее или испорченное значение: остаётся значение по умолчанию
+            continue   # outdated or corrupted value: the default stays
         setattr(config, name, value)
     for name, allowed in CHOICES.items():
         if getattr(config, name) not in allowed:
@@ -116,7 +117,7 @@ def load():
 
 
 def current():
-    """Текущие значения для интерфейса. Сам ключ API наружу не отдаётся."""
+    """Current values for the UI. The API key itself is never returned."""
     values = {name: getattr(config, name) for name in EDITABLE}
     values["api_key_set"] = bool(config.API_KEY)
     values["mgmt_key_set"] = bool(config.MANAGEMENT_KEY)
@@ -125,7 +126,7 @@ def current():
 
 
 def save(data):
-    """Проверяет и сохраняет настройки. При ошибке бросает ValueError с понятным текстом."""
+    """Validates and saves the settings. On error raises ValueError with a readable text."""
     cleaned = {}
     for name, (kind, low, high) in EDITABLE.items():
         if name not in data:
@@ -147,40 +148,40 @@ def save(data):
                 if not low <= value <= high:
                     raise ValueError
         except (TypeError, ValueError):
-            raise ValueError(f"Неверное значение параметра {name}.")
+            raise ValueError(tr("Invalid value of parameter {name}.", name=name))
         cleaned[name] = value
 
-    for low, high, what in (("CHAT_LENGTH_MIN", "CHAT_LENGTH_MAX", "длины ответа в чате"),
-                            ("EMAIL_SENTENCES_MIN", "EMAIL_SENTENCES_MAX", "длины письма")):
+    for low, high, what in (("CHAT_LENGTH_MIN", "CHAT_LENGTH_MAX", "The minimum of the chat answer length cannot exceed the maximum."),
+                            ("EMAIL_SENTENCES_MIN", "EMAIL_SENTENCES_MAX", "The minimum of the email length cannot exceed the maximum.")):
         if cleaned.get(low, getattr(config, low)) > cleaned.get(high, getattr(config, high)):
-            raise ValueError(f"Минимум {what} не может быть больше максимума.")
+            raise ValueError(tr(what))
     for name, value in cleaned.items():
         setattr(config, name, value)
-    for name, allowed in CHOICES.items():      # значение убранного варианта (старый стиль и т.п.) заменяется первым из оставшихся
+    for name, allowed in CHOICES.items():      # the value of a removed option (old style etc.) is replaced by the first remaining one
         if getattr(config, name) not in allowed:
             setattr(config, name, allowed[0])
     if "PROMPT_CACHE" in cleaned or "MODEL" in cleaned or "PROVIDER" in cleaned:
         from services import llm_client
-        llm_client._no_marker.clear()          # модели, у которых маркеры кэша когда-то отклонили, получают новую попытку
+        llm_client._no_marker.clear()          # models whose cache markers were once rejected get a new attempt
     all_values = {name: getattr(config, name) for name in EDITABLE}
     tmp = str(SETTINGS_FILE) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(all_values, f, ensure_ascii=False, indent=2)
     os.replace(tmp, SETTINGS_FILE)
 
-    # Ключ API хранится в .env. Пустое поле означает «не менять».
+    # The API key is stored in .env. An empty field means "do not change".
     api_key = str(data.get("API_KEY") or "").strip()
     if api_key:
         set_key(str(ENV_FILE), "OPENROUTER_API_KEY", api_key)
         config.API_KEY = api_key
 
-    # Management-ключ нужен только для графика по дням из OpenRouter. Пустое поле = «не менять».
+    # The management key is only needed for the per-day chart from OpenRouter. Empty field = "do not change".
     mgmt_key = str(data.get("MANAGEMENT_KEY") or "").strip()
     if mgmt_key:
         set_key(str(ENV_FILE), "OPENROUTER_MANAGEMENT_KEY", mgmt_key)
         config.MANAGEMENT_KEY = mgmt_key
 
-    # Токен Telegram-бота (от @BotFather). Пустое поле = «не менять». Бот запускается сразу.
+    # Telegram bot token (from @BotFather). Empty field = "do not change". The bot starts immediately.
     tg_token = str(data.get("TELEGRAM_BOT_TOKEN") or "").strip()
     if tg_token:
         set_key(str(ENV_FILE), "TELEGRAM_BOT_TOKEN", tg_token)

@@ -1,20 +1,22 @@
-"""Название и описание тикета из сырого текста. Только короткие правила и несколько похожих примеров."""
+"""Ticket title and description from raw text. Only short rules and a few similar examples."""
 import re
 
 from rapidfuzz import fuzz
 
 import config
+from services.i18n import current_lang
 from support.prompt_builder import read_text
 
-RULES = """You turn a raw support message into a bug ticket for developers.
+RULES_TEMPLATE = """You turn a raw support message into a bug ticket for developers.
 Answer in exactly two lines:
 TITLE: <one sentence, up to 12 words, no period>
 DESCRIPTION: <1-2 sentences: what happened and what you have already tried>
-ALWAYS write in Russian, even if the message is in English.
+ALWAYS write in {language}, even if the message is in another language.
 Just describe the symptoms and actions from the message. IT IS PROHIBITED to: draw conclusions about the cause, write “the problem is in the product/on the server side,” claim that something is missing or that there are no restrictions, evaluate the culprit. If the reason is not stated in the message, do not mention it.
 Do not add facts that are not in the message: device model, app version, dates.
 You can convey the essence in your own words, but don’t change the facts. Leave error codes, names of devices, apps and screens as in the message. No markdown."""
 
+LANG_NAME = {"en": "English", "ru": "Russian"}
 EXAMPLES_FILE = config.BASE_DIR / "examples" / "tickets.md"
 
 
@@ -36,15 +38,21 @@ def pick(raw, examples):
     return scored[:count]
 
 
-def build_messages(raw, project=""):
-    messages = [{"role": "system", "content": RULES}]
+def rules(lang=None):
+    """Ticket rules; the ticket text is written in the operator's UI language (Russian or English)."""
+    return RULES_TEMPLATE.format(language=LANG_NAME.get(lang or current_lang(), "English"))
+
+
+def build_messages(raw, project="", lang=None):
+    lang = lang or current_lang()
+    messages = [{"role": "system", "content": rules(lang)}]
     for ex_raw, title, desc in pick(raw, load_examples()):
         messages.append({"role": "user", "content": ex_raw[:600]})
         messages.append({"role": "assistant", "content": f"TITLE: {title}\nDESCRIPTION: {desc}"})
     last = raw[:2000]
     if project:
-        last = f"(Контекст: продукт {project}. Не вставляй это название в TITLE и DESCRIPTION.)\n" + last
-    last += "\n\n(Ответь по формату TITLE/DESCRIPTION, строго на русском языке.)"
+        last = f"(Context: the product is {project}. Do not put this name into TITLE or DESCRIPTION.)\n" + last
+    last += f"\n\n(Answer in the TITLE/DESCRIPTION format, strictly in {LANG_NAME.get(lang, 'English')}.)"
     messages.append({"role": "user", "content": last})
     return messages
 

@@ -1,9 +1,9 @@
-"""Учётные записи, сессии, приглашения и журнал входов (SQLite, только параметризованные запросы).
+"""Accounts, sessions, invitations and the login log (SQLite, parameterized queries only).
 
-Секреты вне базы (в .env): AUTH_PEPPER (перец паролей и кодов) и AUTH_ENC_KEY (ключ шифрования секретов 2FA).
-- пароль: Argon2id от HMAC(перец, "id:пароль"), то есть хэш привязан к ID пользователя и без перца бесполезен;
-- секрет TOTP: AES-256-GCM, ID пользователя входит в связанные данные (переставить в чужую запись нельзя);
-- ID сессий, приглашений, резервные коды: в базе только HMAC-хэши.
+Secrets outside the database (in .env): AUTH_PEPPER (the pepper for passwords and codes) and AUTH_ENC_KEY (the key that encrypts 2FA secrets).
+- password: Argon2id of HMAC(pepper, "id:password"), so the hash is tied to the user ID and useless without the pepper;
+- TOTP secret: AES-256-GCM, the user ID is part of the associated data (it cannot be moved to another record);
+- IDs of sessions, invitations and backup codes: only HMAC hashes are stored in the database.
 """
 import base64
 import hashlib
@@ -24,21 +24,22 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 import config
+from services.i18n import tr
 
 DB_FILE = Path(os.getenv("AUTH_DB", str(config.DATA_DIR / "auth.db")))
-LOCK_SECONDS = 10 * 60           # через 10 минут без действий сайт закрывается и просит только код 2FA (пароль заново не нужен)
-IDLE_SECONDS = 30 * 86400        # если не заходили 30 дней, нужен полный вход
-ABSOLUTE_SECONDS = 30 * 86400    # сессия не живёт дольше 30 дней
-PENDING_SECONDS = 5 * 60         # состояние «ждём код 2FA»
+LOCK_SECONDS = 10 * 60           # after 10 minutes of inactivity the site locks and asks only for the 2FA code (the password is not needed again)
+IDLE_SECONDS = 30 * 86400        # if not visited for 30 days, a full sign-in is required
+ABSOLUTE_SECONDS = 30 * 86400    # a session does not live longer than 30 days
+PENDING_SECONDS = 5 * 60         # the "waiting for the 2FA code" state
 INVITE_SECONDS = 24 * 3600
 RESET_SECONDS = 15 * 60
-CODE_ATTEMPTS = 5                # неверных кодов 2FA подряд, после этого вход заново
-SOFT_LOCK = 10                   # неудач подряд по аккаунту: блокировка на час
-HARD_LOCK = 30                   # неудач подряд по аккаунту: дальше только сброс администратором (manage.py reset)
+CODE_ATTEMPTS = 5                # wrong 2FA codes in a row, after which sign-in starts over
+SOFT_LOCK = 10                   # failures in a row for an account: locked for an hour
+HARD_LOCK = 30                   # failures in a row for an account: after that only an administrator reset (manage.py reset)
 
 
 def delay_for(fails):
-    """Пауза после неудачи: первые 2 без паузы, дальше 30 с, 1, 2, 4 … минуты, не больше часа; с 10-й неудачи сразу час."""
+    """Delay after a failure: the first 2 have no delay, then 30 s, 1, 2, 4 ... minutes, at most an hour; from the 10th failure an hour at once."""
     if fails < 3:
         return 0
     if fails >= SOFT_LOCK:
@@ -47,7 +48,7 @@ def delay_for(fails):
 USERNAME_RE = re.compile(r"^[a-z0-9._-]{3,32}$")
 ROLES = ("admin", "user")
 
-_ph = PasswordHasher(time_cost=2, memory_cost=19 * 1024 * 2, parallelism=1, hash_len=32, salt_len=16, type=Type.ID)   # 38 МиБ, 2 прохода
+_ph = PasswordHasher(time_cost=2, memory_cost=19 * 1024 * 2, parallelism=1, hash_len=32, salt_len=16, type=Type.ID)   # 38 MiB, 2 passes
 _lock = threading.RLock()
 _DUMMY = None
 
@@ -59,7 +60,7 @@ class AuthError(Exception):
 def _secret(name):
     value = os.getenv(name, "")
     if len(value) < 32:
-        raise AuthError(f"В .env не задан {name}. Выполните: python manage.py init-secrets")
+        raise AuthError(tr("{name} is not set in .env. Run: python manage.py init-secrets", name=name))
     return value
 
 
@@ -70,12 +71,12 @@ def _pepper():
 def _aes():
     raw = base64.urlsafe_b64decode(_secret("AUTH_ENC_KEY") + "==")
     if len(raw) != 32:
-        raise AuthError("AUTH_ENC_KEY должен быть 32 байта в base64. Выполните: python manage.py init-secrets")
+        raise AuthError(tr("AUTH_ENC_KEY must be 32 bytes in base64. Run: python manage.py init-secrets"))
     return AESGCM(raw)
 
 
 def h(value):
-    """HMAC-SHA256 с перцем: для токенов, сессий и резервных кодов (у них и так 128+ бит случайности)."""
+    """HMAC-SHA256 with the pepper: for tokens, sessions and backup codes (they already have 128+ bits of randomness)."""
     return hmac.new(_pepper(), value.encode(), hashlib.sha256).hexdigest()
 
 
@@ -83,7 +84,7 @@ def new_token(nbytes=32):
     return secrets.token_urlsafe(nbytes)
 
 
-# ---------- база ----------
+# ---------- database ----------
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -187,7 +188,7 @@ def db():
             _con = _connect()
             _con.executescript(SCHEMA)
             cols = {r["name"] for r in _con.execute("PRAGMA table_info(users)")}
-            if "vpn" not in cols:                       # устаревшая колонка (совместимость со старыми базами) пользователю
+            if "vpn" not in cols:                       # obsolete column (compatibility with old databases), not shown to the user
                 _con.execute("ALTER TABLE users ADD COLUMN vpn INTEGER NOT NULL DEFAULT 0")
             try:
                 os.chmod(DB_FILE, 0o600)
@@ -198,7 +199,7 @@ def db():
 
 @contextmanager
 def tx():
-    """Транзакция с немедленной блокировкой записи: одноразовые коды и приглашения не сработают дважды даже при одновременных запросах."""
+    """A transaction with an immediate write lock: one-time codes and invitations cannot fire twice even with simultaneous requests."""
     with _lock:
         con = db()
         con.execute("BEGIN IMMEDIATE")
@@ -216,7 +217,7 @@ def log_event(event, ok, user_id=None, username="", ip="", ua="", detail=""):
                      (int(time.time()), user_id, username[:64], event, 1 if ok else 0, ip[:64], ua[:200], detail[:300]))
 
 
-# ---------- пароли ----------
+# ---------- passwords ----------
 
 COMMON = None
 
@@ -232,16 +233,16 @@ def _common():
 
 
 def password_problem(password, username=""):
-    """Текст проблемы или ''. 12–128 символов, не из списка частых/утёкших, не содержит логин. Состав не навязывается."""
+    """Text of the problem or ''. 12-128 characters, not from the list of common/leaked ones, does not contain the login. No composition is enforced."""
     if not isinstance(password, str) or len(password) < 12:
-        return "Пароль должен быть не короче 12 символов."
+        return tr("The password must be at least 12 characters long.")
     if len(password) > 128:
-        return "Пароль должен быть не длиннее 128 символов."
+        return tr("The password must be at most 128 characters long.")
     low = password.lower()
     if low in _common() or len(set(low)) < 4:
-        return "Этот пароль слишком простой или есть в списках утёкших. Придумайте другой (подойдёт фраза из нескольких слов)."
+        return tr("This password is too simple or appears in leaked-password lists. Choose another one (a phrase of several words works well).")
     if username and len(username) >= 3 and username.lower() in low:
-        return "Пароль не должен содержать логин."
+        return tr("The password must not contain the login.")
     return ""
 
 
@@ -254,7 +255,7 @@ def hash_password(user_id, password):
 
 
 def check_password(user, password):
-    """Проверка пароля; для несуществующего пользователя тратится столько же времени (не выдаёт, есть ли логин)."""
+    """Password check; for a non-existent user the same amount of time is spent (does not reveal whether the login exists)."""
     global _DUMMY
     if not user or not user["pw_hash"]:
         if _DUMMY is None:
@@ -276,10 +277,10 @@ def normalize_username(name):
     return name if USERNAME_RE.match(name) else ""
 
 
-# ---------- зашифрованные данные для входа в другие панели ----------
+# ---------- encrypted data for signing in to other panels ----------
 
 def vault_set(key, value):
-    """Сохранить словарь зашифрованным (None — удалить)."""
+    """Save the dictionary encrypted (None - delete)."""
     with _lock:
         if value is None:
             db().execute("DELETE FROM vault WHERE k=?", (key,))
@@ -320,7 +321,7 @@ def totp_uri(secret, username):
 
 
 def qr_svg_data(uri):
-    """QR-код рисуется на сервере, без сторонних сервисов."""
+    """The QR code is drawn on the server, without third-party services."""
     import io
     import segno
     buf = io.BytesIO()
@@ -329,7 +330,7 @@ def qr_svg_data(uri):
 
 
 def totp_step_ok(secret, code, last_step):
-    """Номер принятого 30-секундного шага или 0. Принимается текущий и один предыдущий шаг; уже использованный не принимается."""
+    """Number of the accepted 30-second step, or 0. The current and one previous step are accepted; an already used one is not."""
     code = re.sub(r"\s", "", str(code or ""))
     if not re.fullmatch(r"\d{6}", code):
         return 0
@@ -342,7 +343,7 @@ def totp_step_ok(secret, code, last_step):
 
 
 def new_backup_codes():
-    codes = ["-".join(secrets.token_hex(3) for _ in range(3)) for _ in range(10)]     # 10 кодов по 72 бита
+    codes = ["-".join(secrets.token_hex(3) for _ in range(3)) for _ in range(10)]     # 10 codes of 72 bits
     return codes, [h("bk:" + c) for c in codes]
 
 
@@ -359,7 +360,7 @@ def use_backup_code(con, user, code):
     return True
 
 
-# ---------- пользователи ----------
+# ---------- users ----------
 
 def get_user(user_id=None, username=None):
     with _lock:
@@ -379,10 +380,10 @@ def list_users():
     return [dict(r) for r in rows]
 
 
-# ---------- ограничение попыток ----------
+# ---------- attempt limiting ----------
 
 def throttle_wait(key):
-    """Сколько секунд ещё ждать перед следующей попыткой по этому ключу (IP или аккаунт)."""
+    """How many more seconds to wait before the next attempt for this key (IP or account)."""
     with _lock:
         row = db().execute("SELECT next_try FROM throttle WHERE key=?", (key,)).fetchone()
     return max(0.0, (row["next_try"] if row else 0) - time.time())
@@ -405,7 +406,7 @@ def throttle_ok(key):
         db().execute("DELETE FROM throttle WHERE key=?", (key,))
 
 
-# ---------- сессии ----------
+# ---------- sessions ----------
 
 def create_session(user_id, stage, ip, ua, data=None):
     sid = new_token(32)
@@ -417,7 +418,7 @@ def create_session(user_id, stage, ip, ua, data=None):
 
 
 def load_session(sid):
-    """Сессия по cookie или None. Просроченная удаляется. Поле stage: pending / setup / full."""
+    """A session by cookie or None. An expired one is deleted. The stage field: pending / setup / full."""
     if not sid or len(sid) > 100:
         return None
     return _load_by_key(h("s:" + sid))
@@ -438,7 +439,7 @@ def _load_by_key(key):
             db().execute("DELETE FROM sessions WHERE sid=?", (key,))
             return None
         locked = row["stage"] == "full" and now - row["seen"] > LOCK_SECONDS
-        if not locked and now - row["seen"] > 30:                     # закрытая сессия время активности не продлевает
+        if not locked and now - row["seen"] > 30:                     # a locked session does not extend the activity time
             db().execute("UPDATE sessions SET seen=? WHERE sid=?", (now, key))
     s = dict(row)
     s["locked"] = locked
@@ -448,7 +449,7 @@ def _load_by_key(key):
 
 
 def unlock_session(key):
-    """Код 2FA введён: сессия снова открыта."""
+    """The 2FA code was entered: the session is open again."""
     with _lock:
         db().execute("UPDATE sessions SET seen=? WHERE sid=?", (int(time.time()), key))
 
@@ -472,12 +473,12 @@ def delete_user_sessions(user_id, except_key=None):
 
 
 def delete_tg_sessions(user_id):
-    """Прежние сессии мини-приложения Telegram этого пользователя (при каждом открытии создаётся новая)."""
+    """Earlier Telegram mini-app sessions of this user (a new one is created on every open)."""
     with _lock:
         db().execute("DELETE FROM sessions WHERE user_id=? AND data LIKE '%\"via\": \"tg\"%'", (user_id,))
 
 
-# ---------- ключи доступа (passkey) ----------
+# ---------- access keys (passkey) ----------
 
 def passkeys(user_id):
     with _lock:
@@ -512,12 +513,12 @@ def user_sessions(user_id):
     return [dict(r) for r in rows]
 
 
-LOG_KEEP_DAYS = 180  # сколько хранить журнал входов; более старые строки удаляются
+LOG_KEEP_DAYS = 180  # how long to keep the login log; older rows are deleted
 
 
 def prune_log(keep_days=LOG_KEEP_DAYS):
-    """Удаляет из журнала входов строки старше keep_days. Триггер log_no_delete запрещает удаление всем остальным
-    кодам, поэтому на время очистки он снимается и сразу создаётся заново с тем же определением, что и в схеме."""
+    """Deletes rows older than keep_days from the login log. The log_no_delete trigger forbids deleting for all other
+    code, so for the duration of the cleanup it is dropped and immediately recreated with the same definition as in the schema."""
     cutoff = int(time.time()) - keep_days * 86400
     with _lock:
         con = db()
@@ -538,12 +539,12 @@ def cleanup():
     prune_log()
 
 
-# ---------- приглашения и ссылки сброса ----------
+# ---------- invitations and reset links ----------
 
 def create_token(kind, role="user", user_id=None, note="", created_by=None):
-    token = new_token(24)                                  # 192 бита
+    token = new_token(24)                                  # 192 bits
     now = int(time.time())
-    ttl = INVITE_SECONDS if kind == "invite" else RESET_SECONDS * 4 * 24  # ссылка сброса 2FA от администратора: 24 часа
+    ttl = INVITE_SECONDS if kind == "invite" else RESET_SECONDS * 4 * 24  # administrator's 2FA reset link: 24 hours
     with _lock:
         db().execute("INSERT INTO tokens (th,kind,role,user_id,note,created_by,created,expires) VALUES (?,?,?,?,?,?,?,?)",
                      (h("t:" + token), kind, role, user_id, note[:100], created_by, now, now + ttl))

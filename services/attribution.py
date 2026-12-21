@@ -1,12 +1,13 @@
-"""Подпись автора «by 1kdev» (https://github.com/1kdev). Требование лицензии: LICENSE, раздел 2, и файл NOTICE.
+"""Author attribution "by 1kdev" (https://github.com/1kdev). Required by the license: LICENSE, section 2, and the NOTICE file.
 
 NOTICE: removing, hiding or altering the attribution, or this check, violates the project license
 (LICENSE, section 2) and terminates the rights to use the Software.
 
-Сайт работает, только если подпись на месте: в шаблонах страниц, в LICENSE и в NOTICE. Проверка идёт при каждом
-запросе (результат кэшируется по времени изменения файлов). В браузере подпись дополнительно проверяет app.js.
+The site works only if the attribution is in place: in the page templates, in LICENSE and in NOTICE. The check runs on every
+request (the result is cached by file modification time). In the browser the attribution is additionally checked by app.js.
 """
 import config
+from services.i18n import current_lang, tr
 
 AUTHOR = "1kdev"
 URL = "https://github.com/" + AUTHOR
@@ -22,7 +23,7 @@ _cache = {"key": None, "ok": False}
 
 
 def ok():
-    """True, если подпись автора на месте во всех файлах."""
+    """True if the author attribution is present in all files."""
     key = []
     for name in _FILES:
         try:
@@ -46,11 +47,12 @@ def ok():
     return good
 
 
-PAGE = (
-    "<!DOCTYPE html><html lang=\"ru\"><meta charset=\"utf-8\"><title>Attribution required</title>"
-    "<body style=\"font:16px system-ui;max-width:560px;margin:80px auto;padding:0 20px;line-height:1.5\">"
-    "<h1>Сайт остановлен</h1><p>Из проекта удалена подпись автора <b>" + LABEL + "</b> "
-    "(<a href=\"" + URL + "\">" + URL + "</a>). Её требует лицензия (LICENSE, раздел 2, и файл NOTICE).</p>"
-    "<p>Верните подпись, чтобы сайт снова работал.</p>"
-    "<p lang=\"en\">The author attribution required by the license was removed. Restore it to run the app.</p></body></html>"
-)
+def page():
+    """HTML of the "site stopped" page, in the language of the current request."""
+    return (
+        "<!DOCTYPE html><html lang=\"" + current_lang() + "\"><meta charset=\"utf-8\"><title>Attribution required</title>"
+        "<body style=\"font:16px system-ui;max-width:560px;margin:80px auto;padding:0 20px;line-height:1.5\">"
+        "<h1>" + tr("Site stopped") + "</h1><p>" + tr("The author attribution is removed from the project:") + " <b>" + LABEL + "</b> "
+        "(<a href=\"" + URL + "\">" + URL + "</a>). " + tr("It is required by the license (LICENSE, section 2, and the NOTICE file).") + "</p>"
+        "<p>" + tr("Restore the attribution to make the site work again.") + "</p></body></html>"
+    )

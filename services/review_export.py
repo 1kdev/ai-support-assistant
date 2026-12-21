@@ -1,8 +1,8 @@
-"""Выгрузка правил и оценок на разбор.
+"""Export of rules and ratings for review.
 
-Собирает в один файл: правила модели (rules/*.md), оценки и замечания оператора, правки ответов, сохранённые ответы.
-Личные данные клиентов (почта, телефоны, длинные номера, ключи) маскируются. Файл можно скачать или отправить
-в папку review/ того же репозитория GitHub, откуда сайт получает обновления (нужен ключ с правом записи).
+Collects into one file: the model rules (rules/*.md), operator ratings and remarks, answer edits, saved answers.
+Customer personal data (email, phones, long numbers, keys) is masked. The file can be downloaded or sent
+to the review/ folder of the same GitHub repository the site gets updates from (a key with write access is needed).
 """
 import base64
 import json
@@ -12,10 +12,11 @@ import urllib.error
 import urllib.request
 
 import config
+from services.i18n import tr
 from services import version
 
 PATH = "review/export.json"
-RULE_SKIP = {"role_full.md"}                       # полный текст роли в запрос не идёт и очень длинный
+RULE_SKIP = {"role_full.md"}                       # the full role text is not sent in the request and is very long
 MAX_FEEDBACK, MAX_EDITS, MAX_ANSWERS, MAX_TEXT = 400, 300, 200, 1500
 
 
@@ -63,8 +64,8 @@ def build():
     answers = [{"group": x.get("group"), "mode": x.get("mode"), "question": _mask(x.get("question")),
                 "answer": _mask(x.get("answer"))} for x in ans[-MAX_ANSWERS:]]
     return {"made": time.strftime("%Y-%m-%d %H:%M"), "app_version": version.VERSION,
-            "how_to_read": "rules: текст правил модели. feedback: оценки 1-10 и замечания оператора к ответам. "
-                           "edits: что приложение написал и как оператор переписал перед отправкой. answers: сохранённые проверенные ответы. training: последняя тренировка (вопросы, ответы приложения, оценки судьи).",
+            "how_to_read": "rules: the model rule texts. feedback: 1-10 ratings and operator remarks on answers. "
+                           "edits: what the app wrote and how the operator rewrote it before sending. answers: saved verified answers. training: the latest training run (questions, app answers, judge ratings).",
             "rules": rules, "feedback": feedback, "edits": edits, "answers": answers, "training": _load("training.json")}
 
 
@@ -73,12 +74,12 @@ def dumps():
 
 
 def upload():
-    """Кладёт файл в review/export.json репозитория обновлений. Возвращает {"path", "size", "commit"}."""
+    """Puts the file into review/export.json of the updates repository. Returns {"path", "size", "commit"}."""
     repo = (getattr(config, "UPDATE_REPO", "") or "").strip()
     token = (getattr(config, "UPDATE_TOKEN", "") or "").strip()
     branch = (getattr(config, "UPDATE_BRANCH", "") or "main").strip()
     if not repo or not token:
-        raise ReviewError("Сначала укажите репозиторий и ключ GitHub в «Настройки → Обновление».")
+        raise ReviewError(tr("First set the repository and GitHub key in Settings -> Update."))
     data = dumps().encode("utf-8")
     url = "https://api.github.com/repos/" + repo + "/contents/" + PATH
     hdr = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
@@ -92,24 +93,24 @@ def upload():
             if e.code == 404:
                 return None
             if e.code in (401, 403):
-                raise ReviewError("GitHub не разрешил запись (ошибка %d). Нужен ключ с правом «Contents: Read and write» на этот репозиторий." % e.code)
-            raise ReviewError("GitHub ответил ошибкой %d." % e.code)
+                raise ReviewError(tr("GitHub refused to write (error {code}). A key with the \"Contents: Read and write\" permission on this repository is needed.", code=e.code))
+            raise ReviewError(tr("GitHub returned error {code}.", code=e.code))
         except Exception as e:
-            raise ReviewError("Нет связи с GitHub: " + str(e)[:120])
+            raise ReviewError(tr("Cannot reach GitHub: {err}", err=str(e)[:120]))
 
     cur = call(urllib.request.Request(url + "?ref=" + branch, headers=hdr))
-    body = {"message": "Выгрузка правил и оценок " + time.strftime("%Y-%m-%d %H:%M"),
+    body = {"message": "Export of rules and ratings " + time.strftime("%Y-%m-%d %H:%M"),
             "content": base64.b64encode(data).decode(), "branch": branch}
     if cur and cur.get("sha"):
         body["sha"] = cur["sha"]
     res = call(urllib.request.Request(url, data=json.dumps(body).encode(), method="PUT",
                                       headers={**hdr, "Content-Type": "application/json"}))
     if res is None:
-        raise ReviewError("Репозиторий или ветка не найдены.")
+        raise ReviewError(tr("Repository or branch not found."))
     return {"path": PATH, "size": len(data), "commit": ((res.get("commit") or {}).get("sha") or "")[:7]}
 
 
-# ---------- готовые правила из репозитория (review/proposed/) ----------
+# ---------- ready rules from the repository (review/proposed/) ----------
 PROPOSED_DIR = "review/proposed"
 ALLOWED = {"learned.md", "role.md", "limits.md", "chat.md", "email.md", "email_apps.md", "email_nestly.md"}
 
@@ -119,7 +120,7 @@ def _gh_get(path):
     token = (getattr(config, "UPDATE_TOKEN", "") or "").strip()
     branch = (getattr(config, "UPDATE_BRANCH", "") or "main").strip()
     if not repo or not token:
-        raise ReviewError("Сначала укажите репозиторий и ключ GitHub в «Настройки → Обновление».")
+        raise ReviewError(tr("First set the repository and GitHub key in Settings -> Update."))
     req = urllib.request.Request("https://api.github.com/repos/" + repo + "/contents/" + path + "?ref=" + branch,
                                  headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github.raw+json",
                                           "User-Agent": "AI-Support-review", "X-GitHub-Api-Version": "2022-11-28"})
@@ -129,30 +130,30 @@ def _gh_get(path):
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
-        raise ReviewError("GitHub не принял ключ или отказал (ошибка %d)." % e.code)
+        raise ReviewError(tr("GitHub did not accept the key or refused (error {code}).", code=e.code))
     except Exception as e:
-        raise ReviewError("Нет связи с GitHub: " + str(e)[:120])
+        raise ReviewError(tr("Cannot reach GitHub: {err}", err=str(e)[:120]))
 
 
 def apply_proposed():
-    """Скачивает оптимизированные правила из review/proposed/ и заменяет ими rules/*.md.
-    Старые файлы сохраняются в backups/rules-ГГГГММДД-ЧЧММСС/. Возвращает {"files": [...], "backup": "..."}."""
+    """Downloads the optimised rules from review/proposed/ and replaces rules/*.md with them.
+    Old files are saved to backups/rules-YYYYMMDD-HHMMSS/. Returns {"files": [...], "backup": "..."}."""
     listing = _gh_get(PROPOSED_DIR)
     if listing is None:
-        raise ReviewError("В репозитории нет готовых правил (папка review/proposed/).")
+        raise ReviewError(tr("The repository has no ready rules (review/proposed/ folder)."))
     try:
         items = json.loads(listing)
     except Exception:
-        raise ReviewError("Не удалось прочитать список файлов из GitHub.")
+        raise ReviewError(tr("Could not read the file list from GitHub."))
     names = [i["name"] for i in items if isinstance(i, dict) and i.get("name") in ALLOWED]
     if not names:
-        raise ReviewError("В review/proposed/ нет подходящих файлов.")
+        raise ReviewError(tr("There are no suitable files in review/proposed/."))
     fresh = {}
     for n in names:
         raw = _gh_get(PROPOSED_DIR + "/" + n)
         text = (raw or b"").decode("utf-8", "replace")
         if len(text.strip()) < 20:
-            raise ReviewError("Файл " + n + " пустой, замена отменена.")
+            raise ReviewError(tr("File {name} is empty, replacement cancelled.", name=n))
         fresh[n] = text
     rules = config.BASE_DIR / "rules"
     stamp = time.strftime("%Y%m%d-%H%M%S")

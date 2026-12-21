@@ -1,8 +1,8 @@
-"""Постоянный журнал вопросов для отчётов («Темы обращений», «Вопросы без ответа»).
+"""Permanent question log for the reports ("Request topics", "Unanswered questions").
 
-История окон (chat_log.json) живёт вместе с окнами: удалили окно, очистили переписку или окон стало больше 60, и записи
-пропали. Из-за этого статистика «худела». Здесь каждый вопрос записывается отдельно и остаётся, что бы вы ни делали с окнами.
-Файл data/questions_log.json; хранится до 20 000 записей. Записи, которые уже лежат в истории окон, подтягиваются сами.
+The window history (chat_log.json) lives together with the windows: if you delete a window, clear a conversation or there are more than 60 windows, the entries
+disappear. Because of that the statistics "lost weight". Here every question is recorded separately and stays whatever you do with the windows.
+The file is data/questions_log.json; up to 20,000 entries are kept. Entries that already lie in the window history are picked up automatically.
 """
 import json
 import os
@@ -41,7 +41,7 @@ def _row(mode, chat_id, e):
 
 
 def record(mode, chat_id, entry):
-    """Запись о новом вопросе (вызывается при сохранении ответа в историю окна)."""
+    """Record of a new question (called when an answer is saved to the window history)."""
     with _lock:
         data = _load()
         if not any(i["id"] == entry["id"] for i in data["items"][-200:]):
@@ -50,7 +50,7 @@ def record(mode, chat_id, entry):
 
 
 def sync():
-    """Подтягивает записи из истории окон, которых в журнале ещё нет (старые записи и темы, проставленные позже)."""
+    """Pulls in entries from the window history that are not in the log yet (old entries and topics set later)."""
     from support import chat_log
     with _lock:
         data = _load()

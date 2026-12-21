@@ -1,5 +1,5 @@
 {
-  "_help": "Проекты и группы. Правится здесь или в интерфейсе: Настройки → Тексты → «Проекты». Группа = общая база знаний kb/<kb>, правила rules/*_<группа>.md и шаблоны scripts/<группа>.csv. Проект = пункт в выпадающем списке.",
+  "_help": "Projects and groups. Edit here or in the UI: Settings -> Texts -> \"Projects\". Group = shared knowledge base kb/<kb>, rules rules/*_<group>.md and templates scripts/<group>.csv. Project = an item in the dropdown. The Russian words in \"detect\" are keywords matched against Russian-language tickets, and \"kb_common\" names a section heading in the Russian knowledge base files; both are intentionally left as is.",
   "groups": {
     "nestly": {
       "title": "Nestly",

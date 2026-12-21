@@ -1,7 +1,7 @@
-"""Режим тренировки: модель играет клиентов, приложение отвечает как обычно, модель-судья оценивает ответы по правилам.
+"""Training mode: the model plays customers, the app answers as usual, a judge model scores the answers against the rules.
 
-Так видно слабые места без ваших ручных проверок. Ничего не отправляется клиентам и не попадает в историю окон.
-Результат последнего прогона хранится в data/training.json и уходит в выгрузку на разбор.
+This shows weak spots without your manual checks. Nothing is sent to customers or stored in the window history.
+The result of the last run is stored in data/training.json and goes into the export for review.
 """
 import json
 import os
@@ -13,6 +13,7 @@ import time
 
 import config
 from services import history, llm_client, usage
+from services.i18n import tr, current_lang, use_lang, lang_name
 from support import checks, prompt_builder, projects
 
 FILE = config.BASE_DIR / "data" / "training.json"
@@ -33,7 +34,7 @@ JUDGE_PROMPT = ("You are a strict QA reviewer of a customer-support assistant. T
                 "actually asked -> max 4; client has a problem but there is no empathy referring to it -> max 6; makes promises or breaks a company rule -> max 3; "
                 "markdown, greeting in chat, wrong length -> max 7. A reply that is correct, empathetic, specific and follows the rules gets 9-10.\n"
                 "Return ONLY JSON: {{\"score\": 1-10, \"why\": \"2-3 sentences: what is good and what is wrong\", \"issues\": [\"short problem\", ...], "
-                "\"fix\": \"one sentence: which rule to add or change\"}}. Write why, issues and fix in Russian.")
+                "\"fix\": \"one sentence: which rule to add or change\"}}. Write why, issues and fix in {lang}.")
 
 
 def _spend(tokens):
@@ -48,16 +49,16 @@ def _spend(tokens):
 def _json(text):
     m = re.search(r"[\[{].*[\]}]", text or "", re.S)
     if not m:
-        raise ValueError("нет JSON")
+        raise ValueError(tr("no JSON"))
     return json.loads(m.group(0))
 
 
 def _log_questions(project):
-    """Реальные вопросы клиентов по проекту: журнал вопросов, окна чата, оценённые ответы. Новые первыми, без повторов."""
+    """Real customer questions for the project: the question log, chat windows, rated answers. Newest first, without repeats."""
     out, seen = [], set()
 
     def add(q):
-        q = " ".join(str(q or "").split("//")[0].split())[:240]       # «//» это пометка оператора, не слова клиента
+        q = " ".join(str(q or "").split("//")[0].split())[:240]       # "//" is an operator mark, not the customer's words
         if len(q) >= 6 and q.lower() not in seen:
             seen.add(q.lower()); out.append(q)
 
@@ -84,7 +85,7 @@ def _log_questions(project):
 
 
 def real_questions(project, k=12):
-    """До k реальных вопросов по проекту; если их мало, добавляются вопросы других проектов той же группы."""
+    """Up to k real questions for the project; if there are few, questions of other projects of the same group are added."""
     own = _log_questions(project)
     if len(own) >= 6:
         return own[:k], len(own)
@@ -97,7 +98,7 @@ def real_questions(project, k=12):
 
 
 def project_info():
-    """Для выбора в интерфейсе: проекты с группой, платформой и числом реальных вопросов."""
+    """For the interface choice: projects with group, platform and the number of real questions."""
     out = []
     for name, (group, platform) in projects.PROJECTS.items():
         out.append({"name": name, "group": group, "platform": platform, "real": len(_log_questions(name))})
@@ -140,7 +141,7 @@ def _rules():
 
 
 def _sources(messages):
-    """Что приложение видел из базы знаний и шаблонов (для судьи, чтобы он мог проверить факты)."""
+    """What the app saw from the knowledge base and templates (for the judge, so that it can check the facts)."""
     system = messages[0]["content"]
     kb = system.split("# KNOWLEDGE BASE", 1)[1] if "# KNOWLEDGE BASE" in system else ""
     tpl = ""
@@ -149,15 +150,15 @@ def _sources(messages):
     return (kb[:7000] + "\n\nTEMPLATES:\n" + tpl[:3000]).strip() or "(nothing found)"
 
 
-# ---------- сессии тренировки (чаты) ----------
+# ---------- training sessions (chats) ----------
 CHATS = config.BASE_DIR / "data" / "training_chats.json"
 MAX_CHATS = 40
-COMPRESS_AFTER = 16          # столько активных записей в чате, после этого старые сворачиваются в резюме
-KEEP_RECENT = 6              # сколько последних записей остаётся развёрнутыми после сжатия
+COMPRESS_AFTER = 16          # this many active entries in a chat, after that the old ones are folded into a summary
+KEEP_RECENT = 6              # how many latest entries stay expanded after compression
 
 SUMMARY_PROMPT = ("You compress a support-assistant training session into a short memo for the next rounds. Keep: which topics and projects were "
                   "already tested, typical mistakes of the assistant with scores, and EVERY operator correction word for word. Drop greetings and "
-                  "repetition. Write in Russian, up to 12 bullet points.")
+                  "repetition. Write in {lang}, up to 12 bullet points.")
 
 _lock = threading.RLock()
 _jobs = {}                   # chat_id -> {"step", "error"}
@@ -171,9 +172,9 @@ def _load_chats():
     except Exception:
         pass
     data = {"chats": []}
-    old = last()                                  # прошлый прогон старой версии становится первым чатом
+    old = last()                                  # the previous run of the old version becomes the first chat
     if old and old.get("cases"):
-        data["chats"].append({"id": "old" + uuid.uuid4().hex[:6], "title": "Прогон " + str(old.get("made", "")),
+        data["chats"].append({"id": "old" + uuid.uuid4().hex[:6], "title": tr("Run {made}", made=str(old.get("made", ""))),
                               "projects": old.get("projects") or [], "created": int(time.time()), "updated": int(time.time()),
                               "summary": "", "corrections": [], "archived": [],
                               "items": [dict(c, kind="case", id=uuid.uuid4().hex[:8]) for c in old["cases"]]})
@@ -244,7 +245,7 @@ def new_chat(chosen):
 def delete_chat(chat_id):
     with _lock:
         if chat_id in _jobs:
-            raise ValueError("В этом чате идёт тренировка, дождитесь окончания.")
+            raise ValueError(tr("Training is running in this chat, wait for it to finish."))
         data = _load_chats()
         n = len(data["chats"])
         data["chats"] = [c for c in data["chats"] if c["id"] != chat_id]
@@ -255,7 +256,7 @@ def delete_chat(chat_id):
 def clear_chats():
     with _lock:
         if _jobs:
-            raise ValueError("Идёт тренировка, дождитесь окончания.")
+            raise ValueError(tr("Training is running, wait for it to finish."))
         _save_chats({"chats": []})
 
 
@@ -277,14 +278,19 @@ def _step(chat_id, text):
 
 
 def start_job(chat_id, kind, **kw):
-    """kind: next (модель придумывает n вопросов), ask (вопрос пишете вы), correct (ваша правка к последнему ответу)."""
+    """kind: next (the model comes up with n questions), ask (you write the question), correct (your correction of the last answer)."""
     with _lock:
         if not _find(_load_chats(), chat_id):
-            raise ValueError("Такого чата нет.")
+            raise ValueError(tr("There is no such chat."))
         if chat_id in _jobs:
-            raise ValueError("В этом чате уже идёт тренировка.")
-        _jobs[chat_id] = {"step": "Начинаю…"}
-    threading.Thread(target=_job, args=(chat_id, kind, kw), daemon=True).start()
+            raise ValueError(tr("Training is already running in this chat."))
+        _jobs[chat_id] = {"step": tr("Starting…")}
+    lang = current_lang()          # the background thread has no request: pin the operator's UI language for it
+
+    def run():
+        with use_lang(lang):
+            _job(chat_id, kind, kw)
+    threading.Thread(target=run, daemon=True).start()
 
 
 def _ask(*a, **k):
@@ -303,7 +309,7 @@ def _notes(chat):
 
 
 def _case(chat, project, question, source):
-    """ИИ отвечает на вопрос, судья оценивает. Возвращает запись для чата."""
+    """The AI answers the question, the judge scores it. Returns a record for the chat."""
     group = projects.group_of(project)
     case = {"kind": "case", "id": uuid.uuid4().hex[:8], "project": project, "group": group, "question": question,
             "source": source, "t": int(time.time())}
@@ -313,14 +319,14 @@ def _case(chat, project, question, source):
         msgs, _, _ = prompt_builder.build_messages("chat", group, project, question, language=lang)
         if chat.get("corrections"):
             msgs[0] = dict(msgs[0], content=msgs[0]["content"] + "\n\n# OPERATOR CORRECTIONS (follow them)\n" + "\n".join("- " + x for x in chat["corrections"][-20:]))
-        _step(chat["id"], "ИИ отвечает: " + project)
+        _step(chat["id"], tr("The AI is answering: {project}", project=project))
         answer = _ask(msgs, max_tokens=prompt_builder.answer_tokens("chat"))
         answer, _ = prompt_builder.ensure_language(answer, lang)
         answer = checks.clean_app_names(answer, project, group)
         case["answer"] = answer.strip()
-        _step(chat["id"], "Судья оценивает ответ…")
+        _step(chat["id"], tr("The judge is evaluating the answer…"))
         rules = _rules() + ("\n\n" + notes if notes else "")
-        verdict = _json(_ask([{"role": "system", "content": JUDGE_PROMPT.format(product=_product(project), project=project, rules=rules, sources=_sources(msgs))},
+        verdict = _json(_ask([{"role": "system", "content": JUDGE_PROMPT.format(lang=lang_name(), product=_product(project), project=project, rules=rules, sources=_sources(msgs))},
                               {"role": "user", "content": f"Client message:\n{question}\n\nAssistant reply:\n{answer}"}],
                              temperature=0, max_tokens=500))
         case["score"] = max(1, min(10, int(verdict.get("score", 0) or 0)))
@@ -330,7 +336,7 @@ def _case(chat, project, question, source):
     except (ValueError, TypeError, llm_client.LLMError) as e:
         case["error"] = str(e)[:150]
     if case.get("score") and case["score"] <= 8:
-        _step(chat["id"], "Извлекаю правило из замечаний…")
+        _step(chat["id"], tr("Extracting a rule from the remarks…"))
         case["rule"] = propose_rule(case, "; ".join(case.get("issues") or []) + (" | " + case["fix"] if case.get("fix") else ""))
     return case
 
@@ -343,7 +349,7 @@ def _job(chat_id, kind, kw):
             focus = str(kw.get("focus") or "").strip()[:300]
             done_q = [x["question"] for x in chat["archived"] + chat["items"] if x.get("kind") == "case"][-30:]
             for project in chat["projects"]:
-                _step(chat_id, "Придумываю вопросы: " + project)
+                _step(chat_id, tr("Coming up with questions: {project}", project=project))
                 real, _ = real_questions(project)
                 prompt = GEN_PROMPT.format(product=_product(project), n=n, topics=_topics(project),
                                            real="\n".join("- " + q for q in real) or "(none yet)",
@@ -355,7 +361,7 @@ def _job(chat_id, kind, kw):
                 try:
                     qs = [str(q).strip() for q in _json(_ask([{"role": "user", "content": prompt}], temperature=0.9, max_tokens=900, fast=True)) if str(q).strip()][:n]
                 except (ValueError, llm_client.LLMError) as e:
-                    note = {"kind": "note", "id": uuid.uuid4().hex[:8], "text": "Не удалось придумать вопросы для " + project + ": " + str(e)[:120], "t": int(time.time())}
+                    note = {"kind": "note", "id": uuid.uuid4().hex[:8], "text": tr("Could not come up with questions for {project}: {err}", project=project, err=str(e)[:120]), "t": int(time.time())}
                     _update(chat_id, lambda c: c["items"].append(note))
                     continue
                 for q in qs:
@@ -383,7 +389,7 @@ def _job(chat_id, kind, kw):
         chat = get_chat(chat_id)
         if len(chat["items"]) > COMPRESS_AFTER:
             compress(chat_id)
-    except Exception as e:                      # любая ошибка видна в чате, а не теряется в консоли
+    except Exception as e:                      # any error is visible in the chat instead of getting lost in the console
         msg = str(e)[:200]
         _update(chat_id, lambda c: c.update(last_error=msg))
     finally:
@@ -400,10 +406,10 @@ def _job(chat_id, kind, kw):
 
 
 def compress(chat_id):
-    """Старые записи чата сворачиваются в резюме (правки оператора сохраняются дословно отдельно). Возвращает число свёрнутых."""
+    """Old chat entries are folded into a summary (the operator's corrections are kept verbatim separately). Returns the number folded."""
     chat = get_chat(chat_id)
     if not chat:
-        raise ValueError("Такого чата нет.")
+        raise ValueError(tr("There is no such chat."))
     old = chat["items"][:-KEEP_RECENT] if len(chat["items"]) > KEEP_RECENT else []
     if not old:
         return 0
@@ -414,10 +420,10 @@ def compress(chat_id):
         else:
             lines.append(("OPERATOR CORRECTION: " if x.get("correction") else "note: ") + x.get("text", "")[:400])
     prev = ("Previous memo:\n" + chat["summary"] + "\n\n") if chat.get("summary") else ""
-    summary = _ask([{"role": "system", "content": SUMMARY_PROMPT},
+    summary = _ask([{"role": "system", "content": SUMMARY_PROMPT.format(lang=lang_name())},
                     {"role": "user", "content": prev + "Session log:\n" + "\n\n".join(lines)[:14000]}], temperature=0.2, max_tokens=700, fast=True).strip()
     if not summary:
-        raise ValueError("Модель вернула пустое резюме.")
+        raise ValueError(tr("The model returned an empty summary."))
     ids = {x["id"] for x in old}
 
     def apply(c):
@@ -436,8 +442,8 @@ def find_case(chat_id, case_id):
 
 
 def propose_rule(case, comment):
-    """Из замечания делает правило для модели (как кнопка «Оценить ответ»), но ничего не сохраняет.
-    Возвращает {"group","mode","text"} или {"none": причина}."""
+    """Turns a remark into a rule for the model (like the "Rate the answer" button) but saves nothing.
+    Returns {"group","mode","text"} or {"none": reason}."""
     from support import feedback
     item = {"mode": "chat", "group": projects.group_of(case["project"]), "project": case["project"],
             "question": case["question"], "answer": case.get("answer", ""), "score": case.get("score") or 5, "comment": comment[:900]}
@@ -445,15 +451,15 @@ def propose_rule(case, comment):
         verdict, tokens = feedback._analyze(item)
         _spend(tokens)
     except Exception as e:
-        return {"none": "не удалось: " + str(e)[:80]}
+        return {"none": tr("failed: {err}", err=str(e)[:80])}
     if verdict[0] == "rule":
-        group, mode, text = projects.group_of(case["project"]), verdict[2], verdict[3]   # правило из тренировки относится только к группе проекта (apps или nestly), не ко всем
+        group, mode, text = projects.group_of(case["project"]), verdict[2], verdict[3]   # a training rule belongs only to the project's group (apps or nestly), not to all
         if feedback._is_duplicate(text, group, mode):
-            return {"none": "такое правило уже есть"}
+            return {"none": tr("such a rule already exists")}
         return {"group": group, "mode": mode, "text": text}
     if verdict[0] == "duplicate":
-        return {"none": "такое правило уже есть"}
-    return {"none": verdict[1] if len(verdict) > 1 else "замечание слишком частное"}
+        return {"none": tr("such a rule already exists")}
+    return {"none": verdict[1] if len(verdict) > 1 else tr("the remark is too specific")}
 
 
 def last():

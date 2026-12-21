@@ -1,12 +1,12 @@
 "use strict";
-// Мини-приложение Telegram для AI-Support. Свой интерфейс поверх тех же API, что и у сайта.
-// Вход: Telegram подписывает данные пользователя (initData), сервер проверяет подпись и выдаёт сессию,
-// она ходит заголовком X-TG-Session. Внешних скриптов нет: с Telegram общаемся напрямую (postEvent).
+// Telegram mini-app for AI-Support. Its own interface on top of the same APIs as the site.
+// Login: Telegram signs the user data (initData), the server verifies the signature and issues a session,
+// which travels in the X-TG-Session header. There are no external scripts: we talk to Telegram directly (postEvent).
 (function () {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 
-  // ---------- значки (те же, что на сайте) ----------
+  // ---------- icons (the same as on the site) ----------
   const ICONS = {
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     ticket: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>',
@@ -25,7 +25,7 @@
   const paintIcons = (root) => (root || document).querySelectorAll("[data-ic]").forEach((n) => n.style.setProperty("--ic", icUrl(n.dataset.ic)));
   const setIc = (n, name) => { n.dataset.ic = name; n.style.setProperty("--ic", icUrl(name)); };
 
-  // ---------- связь с Telegram ----------
+  // ---------- Telegram bridge ----------
   const hash = new URLSearchParams(location.hash.slice(1));
   let initData = hash.get("tgWebAppData") || sessionStorage.getItem("tgInit") || "";
   if (initData) sessionStorage.setItem("tgInit", initData);
@@ -35,7 +35,7 @@
       if (window.TelegramWebviewProxy) window.TelegramWebviewProxy.postEvent(type, body);
       else if (window.external && "notify" in window.external) window.external.notify(JSON.stringify({ eventType: type, eventData: data || {} }));
       else if (window.parent !== window) window.parent.postMessage(JSON.stringify({ eventType: type, eventData: data || {} }), "https://web.telegram.org");
-    } catch (e) { /* вне Telegram */ }
+    } catch (e) { /* outside Telegram */ }
   }
   const haptic = (kind) => postEvent("web_app_trigger_haptic_feedback", kind === "ok" ? { type: "notification", notification_type: "success" } : { type: "impact", impact_style: "light" });
   function applyTheme(raw) {
@@ -47,28 +47,28 @@
   }
   applyTheme(hash.get("tgWebAppThemeParams") || sessionStorage.getItem("tgTheme"));
   if (hash.get("tgWebAppThemeParams")) sessionStorage.setItem("tgTheme", hash.get("tgWebAppThemeParams"));
-  window.addEventListener("message", (e) => {                   // Telegram Web присылает смену темы сообщением
+  window.addEventListener("message", (e) => {                   // Telegram Web announces a theme change with a message
     try { const m = JSON.parse(e.data); if (m.eventType === "theme_changed") applyTheme(JSON.stringify(m.eventData.theme_params)); } catch (x) {}
   });
   postEvent("web_app_ready"); postEvent("web_app_expand");
   try { postEvent("web_app_setup_swipe_behavior", { allow_vertical_swipe: false }); } catch (e) {}
 
 
-  // ---------- сессия и запросы ----------
+  // ---------- session and requests ----------
   const S = { sid: "", csrf: "", role: "user" };
   async function auth() {
-    if (!initData) throw new Error("Откройте приложение через бота в Telegram.");
+    if (!initData) throw new Error(t("Open the app through the bot in Telegram."));
     const r = await fetch("/tg/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData }) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || "Вход не удался (" + r.status + ").");
+    if (!r.ok) throw new Error(d.error || t("Sign-in failed ({n}).", { n: r.status }));
     Object.assign(S, { sid: d.session, csrf: d.csrf, role: d.role });
   }
   const headers = () => ({ "Content-Type": "application/json", "X-TG-Session": S.sid, "X-CSRF-Token": S.csrf });
   async function api(method, url, body, again) {
     const r = await fetch(url, { method, headers: headers(), body: body === undefined ? undefined : JSON.stringify(body) });
-    if (r.status === 401 && !again) { await auth(); return api(method, url, body, true); }   // сессия закрылась по бездействию: входим заново подписью Telegram
+    if (r.status === 401 && !again) { await auth(); return api(method, url, body, true); }   // the session closed due to inactivity: sign in again with the Telegram signature
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || "Ошибка " + r.status);
+    if (!r.ok) throw new Error(d.error || t("Error {n}", { n: r.status }));
     return d;
   }
   let toastT = 0;
@@ -76,12 +76,12 @@
   async function copy(text, btn) {
     try { await navigator.clipboard.writeText(text); }
     catch (e) { const ta = el("textarea"); ta.value = text; document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
-    haptic("ok"); toast("Скопировано");
+    haptic("ok"); toast(t("Copied"));
     if (btn) { setIc(btn, "check"); setTimeout(() => setIc(btn, "copy"), 1400); }
   }
   const money = (u) => { if (u && typeof u.cost_usd === "number") $("cost").textContent = "$" + u.cost_usd.toFixed(4); };
 
-  // ---------- поле ввода: авторост, Enter, картинки ----------
+  // ---------- input field: auto-grow, Enter, images ----------
   function autosize(ta) { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, window.innerHeight * .34) + "px"; }
   function imagePicker(btnId, fileId, thumbsId) {
     const shots = [];
@@ -96,7 +96,7 @@
     };
     return { list: () => shots.slice(), clear: () => { shots.length = 0; draw(); } };
   }
-  function shrink(file) {             // фото с телефона большие: уменьшаем до 1600 px по длинной стороне
+  function shrink(file) {             // phone photos are large: scale them down to 1600 px on the long side
     return new Promise((res) => {
       const rd = new FileReader();
       rd.onload = () => {
@@ -118,42 +118,42 @@
   }
   const scrollEnd = (box) => requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
 
-  // ---------- Чат с клиентами ----------
+  // ---------- Customer chat ----------
   const C = { mode: "chat", chat: "", projects: [], busy: false, reply: null };
   function answerCard(text, opts) {
-    const a = el("div", "a" + (opts.wait ? " wait" : "")), t = el("div", "txt", text || ""), f = el("div", "a-f");
+    const a = el("div", "a" + (opts.wait ? " wait" : "")), tx = el("div", "txt", text || ""), f = el("div", "a-f");
     if (opts.entry) a.dataset.entry = opts.entry.id || "";
     a._entry = opts.entry || null;
-    if (opts.topic) { const tp = el("div", "topic"); tp.append(el("span", "topic-l", "Тема"), el("span", "topic-t", opts.topic)); a.append(tp); }
-    if (opts.source === "cache") f.append(el("span", "badge cache", "из кэша"));
-    if (opts.unknown) f.append(el("span", "badge unk", "НЕ_ЗНАЮ"));
+    if (opts.topic) { const tp = el("div", "topic"); tp.append(el("span", "topic-l", t("Topic")), el("span", "topic-t", opts.topic)); a.append(tp); }
+    if (opts.source === "cache") f.append(el("span", "badge cache", t("from cache")));
+    if (opts.unknown) f.append(el("span", "badge unk", t("UNKNOWN")));
     f.append(el("span", "meta", opts.meta || ""));
     if (!opts.wait && text) {
-      const fix = el("button", "act", "Уточнить"); fix.type = "button"; setIc(fix, "sparkles"); fix.onclick = () => openFix(a);
-      const b = el("button", "ic-btn sm"); b.type = "button"; b.setAttribute("aria-label", "Копировать"); setIc(b, "copy"); b.onclick = () => copy(t.textContent, b);
+      const fix = el("button", "act", t("Refine")); fix.type = "button"; setIc(fix, "sparkles"); fix.onclick = () => openFix(a);
+      const b = el("button", "ic-btn sm"); b.type = "button"; b.setAttribute("aria-label", t("Copy")); setIc(b, "copy"); b.onclick = () => copy(tx.textContent, b);
       f.append(fix, b);
     }
-    a.append(t, f); return a;
+    a.append(tx, f); return a;
   }
-  // «Уточнить»: пишете, что не так, основная модель переписывает ответ; новый текст сохраняется в истории окна
+  // "Refine": you write what is wrong, the main model rewrites the answer; the new text is saved in the window history
   function openFix(card) {
     if (card.querySelector(".fix")) { card.querySelector(".fix textarea").focus(); return; }
-    const box = el("div", "fix"), ta = el("textarea"), row = el("div", "fix-row"), cancel = el("button", "", "Отмена"), go = el("button", "go", "Переписать");
-    ta.placeholder = "Что не так? Например: короче, без ссылки, мягче, добавь шаги"; ta.rows = 2;
+    const box = el("div", "fix"), ta = el("textarea"), row = el("div", "fix-row"), cancel = el("button", "", t("Cancel")), go = el("button", "go", t("Rewrite"));
+    ta.placeholder = t("What is wrong? For example: shorter, no link, softer, add steps"); ta.rows = 2;
     cancel.type = go.type = "button"; cancel.onclick = () => box.remove();
     go.onclick = async () => {
-      const corr = ta.value.trim(); if (corr.length < 3) { toast("Напишите, что поправить"); return; }
+      const corr = ta.value.trim(); if (corr.length < 3) { toast(t("Write what to fix")); return; }
       const e = card._entry || {}, txt = card.querySelector(".txt");
-      go.disabled = true; go.textContent = "Переписываю…"; haptic();
+      go.disabled = true; go.textContent = t("Rewriting…"); haptic();
       try {
         const r = await api("POST", "/api/answer/fix", { answer: txt.textContent, correction: corr, mode: C.mode, project: e.project || $("project").value, question: e.question || "" });
-        txt.textContent = r.text; money(r.usage); box.remove(); haptic("ok"); toast("Ответ переписан");
+        txt.textContent = r.text; money(r.usage); box.remove(); haptic("ok"); toast(t("Answer rewritten"));
         if (e.id && C.chat) api("PUT", "/api/chatlog/" + C.mode + "/entry/" + C.chat + "/" + e.id, { answer: r.text }).catch(() => {});
-      } catch (x) { toast(x.message); go.disabled = false; go.textContent = "Переписать"; }
+      } catch (x) { toast(x.message); go.disabled = false; go.textContent = t("Rewrite"); }
     };
     row.append(cancel, go); box.append(ta, row); card.append(box); ta.focus();
   }
-  // удержание пальцем на сообщении: лист «Ответить / Копировать / Уточнить», «Отмена» или тап мимо закрывают его
+  // long press on a message: a sheet with "Reply / Copy / Refine"; "Cancel" or a tap outside closes it
   function openSheet(text, acts) {
     $("sheet-quote").textContent = text;
     const list = $("sheet-acts"); list.replaceChildren();
@@ -173,7 +173,7 @@
     }, { passive: true });
     box.addEventListener("touchmove", (e) => { const p = e.touches[0]; if (Math.abs(p.clientX - sx) > 10 || Math.abs(p.clientY - sy) > 10) stop(); }, { passive: true });
     box.addEventListener("touchend", stop); box.addEventListener("touchcancel", stop);
-    box.addEventListener("contextmenu", (e) => { const m = e.target.closest(".q, .a, .am"); if (m) { e.preventDefault(); onHold(m); } });   // мышью: правая кнопка
+    box.addEventListener("contextmenu", (e) => { const m = e.target.closest(".q, .a, .am"); if (m) { e.preventDefault(); onHold(m); } });   // with a mouse: right button
   }
   function setReply(entry, node) {
     document.querySelectorAll(".reply-to").forEach((n) => n.classList.remove("reply-to"));
@@ -185,14 +185,14 @@
   function renderChat(v) {
     C.chat = v.current;
     const sel = $("win"); sel.replaceChildren();
-    v.chats.forEach((c) => sel.add(new Option((c.title || "Новое окно") + (c.count ? " · " + c.count : ""), c.id, false, c.id === v.current)));
+    v.chats.forEach((c) => sel.add(new Option((c.title || t("New window")) + (c.count ? " · " + c.count : ""), c.id, false, c.id === v.current)));
     const cur = v.chats.find((c) => c.id === v.current);
     if (cur && cur.project && C.projects.includes(cur.project)) $("project").value = cur.project;
     const box = $("chat-list"); box.replaceChildren();
-    if (!v.entries.length) box.append(el("div", "empty", C.mode === "chat" ? "Вставьте вопрос клиента: ответ появится здесь." : "Вставьте письмо клиента: ответ придёт по шаблону письма."));
+    if (!v.entries.length) box.append(el("div", "empty", C.mode === "chat" ? t("Paste the customer's question: the answer will appear here.") : t("Paste the customer's email: the reply will follow the email template.")));
     for (const e of v.entries) {
-      const q = el("div", "q", e.question || "(скриншот)"); q._entry = e; box.append(q);
-      box.append(answerCard(e.answer || (e.source === "unknown" ? "Модель не нашла ответа в базе знаний." : ""), { entry: e, source: e.source, unknown: e.source === "unknown", topic: e.topic || "", meta: e.project || "" }));
+      const q = el("div", "q", e.question || t("(screenshot)")); q._entry = e; box.append(q);
+      box.append(answerCard(e.answer || (e.source === "unknown" ? t("The model found no answer in the knowledge base.") : ""), { entry: e, source: e.source, unknown: e.source === "unknown", topic: e.topic || "", meta: e.project || "" }));
     }
     setReply(null);
     scrollEnd(box);
@@ -204,7 +204,7 @@
     if ((!q && !images.length) || C.busy) return;
     C.busy = true; $("chat-send").disabled = true; $("chat-send").classList.add("busy"); haptic();
     const box = $("chat-list"); const empty = box.querySelector(".empty"); if (empty) empty.remove();
-    box.append(el("div", "q", q || "(скриншот)")); const card = answerCard("", { wait: true }); box.append(card); scrollEnd(box);
+    box.append(el("div", "q", q || t("(screenshot)"))); const card = answerCard("", { wait: true }); box.append(card); scrollEnd(box);
     ta.value = ""; autosize(ta); chatShots.clear();
     const txt = card.querySelector(".txt");
     const body = { mode: C.mode, project: $("project").value, question: q, images, chat: C.chat };
@@ -213,7 +213,7 @@
     try {
       let r = await fetch("/api/answer/stream", { method: "POST", headers: headers(), body: JSON.stringify(body) });
       if (r.status === 401) { await auth(); r = await fetch("/api/answer/stream", { method: "POST", headers: headers(), body: JSON.stringify(body) }); }
-      if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || "Ошибка " + r.status); }
+      if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || t("Error {n}", { n: r.status })); }
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", result = null;
       for (;;) {
         const { value, done } = await rd.read(); if (done) break;
@@ -229,7 +229,7 @@
       }
       if (result) {
         money(result.usage);
-        const meta = [body.project, result.seconds != null ? result.seconds + " с" : ""].filter(Boolean).join(" · ");
+        const meta = [body.project, result.seconds != null ? t("{n} s", { n: result.seconds }) : ""].filter(Boolean).join(" · ");
         const entry = { id: result.log && result.log.entry, question: q, answer: result.answer, project: body.project };
         const qn = card.previousElementSibling; if (qn && qn.classList.contains("q")) qn._entry = entry;
         card.replaceWith(answerCard(result.answer, { entry, source: result.source, unknown: result.unknown, topic: result.topic || "", meta }));
@@ -237,7 +237,7 @@
         if (result.log && result.log.chat && result.log.chat !== C.chat) C.chat = result.log.chat;
         api("GET", "/api/chatlog/" + C.mode + "?chat=" + encodeURIComponent(C.chat)).then((v) => {
           const sel = $("win"); sel.replaceChildren();
-          v.chats.forEach((c) => sel.add(new Option((c.title || "Новое окно") + (c.count ? " · " + c.count : ""), c.id, false, c.id === v.current)));
+          v.chats.forEach((c) => sel.add(new Option((c.title || t("New window")) + (c.count ? " · " + c.count : ""), c.id, false, c.id === v.current)));
         }).catch(() => {});
       }
     } catch (e) {
@@ -253,21 +253,21 @@
   $("mode").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b || b.dataset.v === C.mode) return;
     C.mode = b.dataset.v; $("mode").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
-    $("chat-input").placeholder = C.mode === "chat" ? "Вопрос клиента…" : "Письмо клиента…"; haptic();
+    $("chat-input").placeholder = C.mode === "chat" ? t("Customer question…") : t("Customer email…"); haptic();
     loadChat().catch((x) => toast(x.message));
   });
   $("win").onchange = () => loadChat($("win").value).catch((x) => toast(x.message));
-  $("win-new").onclick = async () => { haptic(); try { renderChat(await api("POST", "/api/chatlog/" + C.mode + "/chat", { project: $("project").value, after: C.chat })); toast("Новое окно"); } catch (x) { toast(x.message); } };
-  // удаление окон: открытое или все сразу (подтверждение в листе действий, «Отмена» или тап мимо закрывают)
+  $("win-new").onclick = async () => { haptic(); try { renderChat(await api("POST", "/api/chatlog/" + C.mode + "/chat", { project: $("project").value, after: C.chat })); toast(t("New window")); } catch (x) { toast(x.message); } };
+  // deleting windows: the open one or all at once (confirmation in the action sheet; "Cancel" or a tap outside closes it)
   $("win-del").onclick = () => {
-    const sel = $("win"), title = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : "окно";
-    openSheet("Окно «" + title + "» и его история удалятся с сайта и из Telegram.", [
-      ["trash", "Удалить это окно", async () => { try { renderChat(await api("DELETE", "/api/chatlog/" + C.mode + "/chat/" + encodeURIComponent(C.chat))); haptic("ok"); toast("Окно удалено"); } catch (x) { toast(x.message); } }, true],
-      ["trash", "Удалить все окна (" + sel.options.length + ")", async () => {
+    const sel = $("win"), title = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : t("window");
+    openSheet(t("Window “{title}” and its history will be deleted from the site and from Telegram.", { title }), [
+      ["trash", t("Delete this window"), async () => { try { renderChat(await api("DELETE", "/api/chatlog/" + C.mode + "/chat/" + encodeURIComponent(C.chat))); haptic("ok"); toast(t("Window deleted")); } catch (x) { toast(x.message); } }, true],
+      ["trash", t("Delete all windows ({n})", { n: sel.options.length }), async () => {
         try {
           let v = null;
           for (const o of [...sel.options]) v = await api("DELETE", "/api/chatlog/" + C.mode + "/chat/" + encodeURIComponent(o.value));
-          if (v) renderChat(v); haptic("ok"); toast("Все окна удалены");
+          if (v) renderChat(v); haptic("ok"); toast(t("All windows deleted"));
         } catch (x) { toast(x.message); loadChat().catch(() => {}); }
       }, true],
     ]);
@@ -279,33 +279,33 @@
     const card = m.classList.contains("a") ? m : m.nextElementSibling;
     const text = m.classList.contains("a") ? m.querySelector(".txt").textContent : m.textContent;
     const acts = [];
-    if (e) acts.push(["reply", "Ответить", () => setReply(e, m)]);
-    acts.push(["copy", "Копировать", () => copy(text)]);
-    if (card && card.classList.contains("a") && card.querySelector(".act")) acts.push(["sparkles", "Уточнить у ИИ", () => openFix(card)]);
+    if (e) acts.push(["reply", t("Reply"), () => setReply(e, m)]);
+    acts.push(["copy", t("Copy"), () => copy(text)]);
+    if (card && card.classList.contains("a") && card.querySelector(".act")) acts.push(["sparkles", t("Refine with AI"), () => openFix(card)]);
     openSheet(text, acts);
   });
 
-  // ---------- Тикет ----------
+  // ---------- Ticket ----------
   $("t-go").onclick = async () => {
-    const text = $("t-text").value.trim(); if (!text) { toast("Вставьте текст обращения"); return; }
-    const b = $("t-go"); b.disabled = true; b.lastChild.textContent = "Думаю…"; haptic();
+    const text = $("t-text").value.trim(); if (!text) { toast(t("Paste the text of the request")); return; }
+    const b = $("t-go"); b.disabled = true; b.lastChild.textContent = t("Thinking…"); haptic();
     try {
       const r = await api("POST", "/api/ticket", { text, project: $("t-project").value });
       $("t-title").textContent = r.title; $("t-desc").textContent = r.description; $("t-out").classList.remove("hidden"); money(r.usage); haptic("ok");
     } catch (x) { toast(x.message); }
-    b.disabled = false; b.lastChild.textContent = "Сделать тикет";
+    b.disabled = false; b.lastChild.textContent = t("Create ticket");
   };
   document.querySelectorAll("[data-copy]").forEach((b) => { b.onclick = () => copy($(b.dataset.copy).textContent, b); });
 
-  // ---------- Ассистент ----------
+  // ---------- Assistant ----------
   const A = { chat: "", busy: false };
   function renderAssistant(v) {
     A.chat = v.current;
     const sel = $("as-win"); sel.replaceChildren();
-    v.chats.slice().reverse().forEach((c) => sel.add(new Option((c.title || "Новый чат") + (c.count ? " · " + c.count : ""), c.id, false, c.id === v.current)));
+    v.chats.slice().reverse().forEach((c) => sel.add(new Option((c.title || t("New chat")) + (c.count ? " · " + c.count : ""), c.id, false, c.id === v.current)));
     const box = $("as-list"); box.replaceChildren();
-    if (!v.messages.length) box.append(el("div", "empty", "Спросите что угодно: код, текст клиенту, идея, разбор ошибки. «Запомни: …» сохранит факт в память."));
-    for (const m of v.messages) box.append(el("div", m.role === "user" ? "q" : "am", m.content || (m.photo ? "(фото)" : "")));
+    if (!v.messages.length) box.append(el("div", "empty", t("Ask anything: code, a message to a customer, an idea, an error analysis. “Remember: …” saves a fact to memory.")));
+    for (const m of v.messages) box.append(el("div", m.role === "user" ? "q" : "am", m.content || (m.photo ? t("(photo)") : "")));
     scrollEnd(box);
   }
   const loadAssistant = async (id) => renderAssistant(await api("GET", "/api/assistant" + (id ? "?chat=" + encodeURIComponent(id) : "")));
@@ -315,31 +315,31 @@
     if ((!text && !images.length) || A.busy) return;
     A.busy = true; $("as-send").disabled = true; $("as-send").classList.add("busy"); haptic();
     const box = $("as-list"); const empty = box.querySelector(".empty"); if (empty) empty.remove();
-    box.append(el("div", "q", text || "(фото)")); const wait = el("div", "am", "…"); box.append(wait); scrollEnd(box);
+    box.append(el("div", "q", text || t("(photo)"))); const wait = el("div", "am", "…"); box.append(wait); scrollEnd(box);
     ta.value = ""; autosize(ta); asShots.clear();
     try { const r = await api("POST", "/api/assistant", { text, images, chat: A.chat }); money(r.usage); await loadAssistant(r.current); haptic("ok"); }
     catch (x) { wait.textContent = x.message; wait.classList.add("err"); if (!ta.value) ta.value = text; autosize(ta); }
     A.busy = false; $("as-send").disabled = false; $("as-send").classList.remove("busy");
   }
   $("as-win").onchange = () => loadAssistant($("as-win").value).catch((x) => toast(x.message));
-  $("as-new").onclick = async () => { haptic(); try { renderAssistant(await api("POST", "/api/assistant/chat", {})); toast("Новый чат"); } catch (x) { toast(x.message); } };
+  $("as-new").onclick = async () => { haptic(); try { renderAssistant(await api("POST", "/api/assistant/chat", {})); toast(t("New chat")); } catch (x) { toast(x.message); } };
   $("as-del").onclick = () => {
-    const sel = $("as-win"), title = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : "чат";
-    openSheet("Чат «" + title + "» удалится вместе с перепиской.", [
-      ["trash", "Удалить этот чат", async () => { try { renderAssistant(await api("DELETE", "/api/assistant/chat/" + encodeURIComponent(A.chat))); haptic("ok"); toast("Чат удалён"); } catch (x) { toast(x.message); } }, true],
-      ["trash", "Удалить все чаты (" + sel.options.length + ")", async () => {
+    const sel = $("as-win"), title = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : t("chat");
+    openSheet(t("Chat “{title}” will be deleted along with its messages.", { title }), [
+      ["trash", t("Delete this chat"), async () => { try { renderAssistant(await api("DELETE", "/api/assistant/chat/" + encodeURIComponent(A.chat))); haptic("ok"); toast(t("Chat deleted")); } catch (x) { toast(x.message); } }, true],
+      ["trash", t("Delete all chats ({n})", { n: sel.options.length }), async () => {
         try {
           let v = null;
           for (const o of [...sel.options]) v = await api("DELETE", "/api/assistant/chat/" + encodeURIComponent(o.value));
-          if (v) renderAssistant(v); haptic("ok"); toast("Все чаты удалены");
+          if (v) renderAssistant(v); haptic("ok"); toast(t("All chats deleted"));
         } catch (x) { toast(x.message); loadAssistant().catch(() => {}); }
       }, true],
     ]);
   };
   $("as-send").onclick = sendAssistant; bindComposer("as-input", sendAssistant);
-  longPress($("as-list"), (m) => openSheet(m.textContent, [["copy", "Копировать", () => copy(m.textContent)]]));
+  longPress($("as-list"), (m) => openSheet(m.textContent, [["copy", t("Copy"), () => copy(m.textContent)]]));
 
-  // ---------- вкладки ----------
+  // ---------- tabs ----------
   const loaded = {};
   function show(view) {
     ["chat", "ticket", "assistant"].forEach((v) => $("v-" + v).classList.toggle("hidden", v !== view));
@@ -349,7 +349,11 @@
   }
   $("tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { haptic(); show(b.dataset.view); } });
 
-  // ---------- запуск ----------
+  // ---------- language switcher (shows the other language) ----------
+  const langBtn = $("lang");
+  if (langBtn) { const other = window.I18N.lang === "ru" ? "en" : "ru"; langBtn.textContent = other === "ru" ? "RU" : "EN"; langBtn.onclick = () => window.I18N.setLang(other); }
+
+  // ---------- startup ----------
   paintIcons();
   (async function start() {
     try {
@@ -365,7 +369,7 @@
       $("gate").classList.add("hidden"); $("tabs").classList.remove("hidden");
       let view = "chat"; try { view = localStorage.getItem("tgView") || "chat"; } catch (e) {}
       show(["chat", "ticket", "assistant"].includes(view) ? view : "chat");
-      if (!s.api_ready) toast("Модель не подключена: нет ключа OpenRouter");
+      if (!s.api_ready) toast(t("The model is not connected: no OpenRouter key"));
     } catch (e) {
       $("gate").classList.add("fail"); $("gate-text").textContent = e.message;
     }

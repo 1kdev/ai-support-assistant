@@ -1,4 +1,4 @@
-# секреты и данные работы
+# secrets and working data
 .env
 .env.*
 !.env.example
@@ -16,7 +16,7 @@ __pycache__/
 .venv/
 venv/
 
-# система и редакторы
+# system and editors
 .DS_Store
 .idea/
 .vscode/

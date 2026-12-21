@@ -1,8 +1,8 @@
-"""Кэш подтверждённых ответов в файле answers.json.
+"""Cache of confirmed answers in the file answers.json.
 
-Запись: id, group, mode, question, answer, date.
-Поиск похожего вопроса: find_similar() сначала сравнивает по буквам (rapidfuzz),
-а если совпадения нет, ищет по смыслу через эмбеддинги (find_by_meaning).
+Entry: id, group, mode, question, answer, date.
+Looking up a similar question: find_similar() first compares by characters (rapidfuzz),
+and if nothing matches, searches by meaning via embeddings (find_by_meaning).
 """
 import json
 import os
@@ -26,7 +26,7 @@ def _load():
 
 
 def _save(entries):
-    # Пишем во временный файл и подменяем, чтобы не испортить кэш при сбое.
+    # Write to a temporary file and swap it in, so a failure cannot corrupt the cache.
     tmp = str(config.ANSWERS_FILE) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(entries, f, ensure_ascii=False, indent=2)
@@ -38,9 +38,9 @@ def _normalize(text):
 
 
 def find_similar(question, group, mode):
-    """Ищет самый похожий сохранённый вопрос внутри своей группы и режима.
+    """Finds the most similar saved question within its own group and mode.
 
-    Возвращает (запись, оценка 0-100) или None, если ничего выше порога нет.
+    Returns (entry, score 0-100) or None if nothing is above the threshold.
     """
     target = _normalize(question)
     best, best_score = None, 0
@@ -56,7 +56,7 @@ def find_similar(question, group, mode):
 
 
 def find_by_meaning(question, group, mode):
-    """Поиск по смыслу: тот же вопрос другими словами. Возвращает (запись, оценка 0-100) или None."""
+    """Search by meaning: the same question in other words. Returns (entry, score 0-100) or None."""
     if not getattr(config, "CACHE_SEMANTIC", False):
         return None
     entries = [e for e in _load() if e["group"] == group and e["mode"] == mode]
@@ -65,7 +65,7 @@ def find_by_meaning(question, group, mode):
     try:
         scores, _ = kb_search.rank(question, [e["question"] for e in entries])
     except kb_search.SearchError:
-        return None        # поиск недоступен: вопрос просто уйдёт к модели
+        return None        # search unavailable: the question simply goes to the model
     best = max(range(len(entries)), key=lambda i: scores[i])
     if scores[best] >= config.CACHE_SEMANTIC_THRESHOLD and _same_question(question, entries[best]["question"]):
         return entries[best], round(scores[best] * 100)
@@ -73,8 +73,8 @@ def find_by_meaning(question, group, mode):
 
 
 def _same_question(a, b):
-    """Похожие по смыслу вопросы бывают про разное («чем отличаются Starter и Plus» и «почему в Plus нет истории»).
-    Служебная модель подтверждает, что ответ на один подходит для другого. При сбое кэш не используется."""
+    """Questions that are similar in meaning can be about different things ("how do Starter and Plus differ" vs "why does Plus have no history").
+    The service model confirms that the answer to one fits the other. On failure the cache is not used."""
     try:
         from services import llm_client
         text, _ = llm_client.ask([{"role": "user", "content":
@@ -87,7 +87,7 @@ def _same_question(a, b):
 
 
 def add(group, mode, question, answer):
-    """Сохраняет подтверждённый ответ. Точно такой же вопрос перезаписывается."""
+    """Saves a confirmed answer. An identical question is overwritten."""
     with _lock:
         entries = _load()
         for entry in entries:
@@ -134,7 +134,7 @@ def delete(entry_id):
 
 
 def clear_group(group):
-    """Удаляет все записи группы. Возвращает количество удалённых."""
+    """Deletes all entries of the group. Returns the number deleted."""
     with _lock:
         entries = _load()
         kept = [e for e in entries if e["group"] != group]
@@ -143,7 +143,7 @@ def clear_group(group):
 
 
 def list_entries(group=None, mode=None, search=None):
-    """Список записей для страницы «Кэш», новые сверху."""
+    """List of entries for the Cache page, newest first."""
     entries = _load()
     if group:
         entries = [e for e in entries if e["group"] == group]

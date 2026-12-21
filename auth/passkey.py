@@ -1,11 +1,11 @@
-"""Вход по ключу доступа (passkey, WebAuthn): Face ID / Touch ID / отпечаток, ключ хранится в связке Apple или в Chrome.
+"""Sign-in with an access key (passkey, WebAuthn): Face ID / Touch ID / fingerprint, the key is stored in the Apple keychain or in Chrome.
 
-Своя небольшая проверка без лишних пакетов (нужна только cryptography, она уже стоит):
-  • регистрация: проверяем clientDataJSON (тип, challenge, origin) и authenticatorData (наш сайт, палец/лицо подтверждены),
-    достаём открытый ключ. Аттестацию производителя не запрашиваем ("none"): нам важно, что ключ создал сам пользователь
-    в своей уже открытой сессии.
-  • вход: та же проверка clientDataJSON и authenticatorData и подпись ключом из базы.
-Ключ с подтверждением личности (UV: лицо, отпечаток или код телефона) заменяет пароль и код 2FA, как у Google и Apple.
+A small verification of our own without extra packages (only cryptography is needed, and it is already installed):
+  - registration: we check clientDataJSON (type, challenge, origin) and authenticatorData (our site, finger/face confirmed),
+    and extract the public key. We do not request the manufacturer attestation ("none"): what matters is that the key was created by the user
+    in their own already open session.
+  - sign-in: the same clientDataJSON and authenticatorData check plus a signature check with the key from the database.
+A key with identity confirmation (UV: face, fingerprint or phone code) replaces the password and the 2FA code, as with Google and Apple.
 """
 import base64
 import hashlib
@@ -17,6 +17,8 @@ import time
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+
+from services.i18n import tr
 
 CHALLENGE_TTL = 300
 _challenges = {}                 # ticket -> (challenge bytes, purpose, user_id, expires)
@@ -40,7 +42,7 @@ def unb64u(text: str) -> bytes:
         raise PasskeyError("bad base64")
 
 
-# ---------- одноразовые challenge ----------
+# ---------- one-time challenges ----------
 
 def new_challenge(purpose, user_id=None):
     ticket, challenge = secrets.token_urlsafe(24), secrets.token_bytes(32)
@@ -58,11 +60,11 @@ def take_challenge(ticket, purpose, user_id=None):
     with _lock:
         item = _challenges.pop(ticket, None) if isinstance(ticket, str) else None
     if not item or item[3] < time.time() or item[1] != purpose or (user_id is not None and item[2] != user_id):
-        raise PasskeyError("Запрос устарел. Попробуйте ещё раз.")
+        raise PasskeyError(tr("The request has expired. Try again."))
     return item[0]
 
 
-# ---------- маленький CBOR (только то, что нужно WebAuthn) ----------
+# ---------- a tiny CBOR (only what WebAuthn needs) ----------
 
 def _cbor(data, i=0, depth=0):
     if depth > 16 or i >= len(data):
@@ -105,7 +107,7 @@ def _cbor(data, i=0, depth=0):
 
 
 def _cose_to_key(cose):
-    """COSE-ключ -> (DER открытого ключа, алгоритм). Поддержка ES256 (-7) и RS256 (-257): этого хватает Apple, Google, Windows."""
+    """COSE key -> (DER of the public key, algorithm). Supports ES256 (-7) and RS256 (-257): enough for Apple, Google, Windows."""
     kty, alg = cose.get(1), cose.get(3)
     if kty == 2 and alg == -7 and cose.get(-1) == 1:
         x, y = cose.get(-2), cose.get(-3)
@@ -118,7 +120,7 @@ def _cose_to_key(cose):
             raise PasskeyError("bad key")
         key = rsa.RSAPublicNumbers(int.from_bytes(e, "big"), int.from_bytes(n, "big")).public_key()
     else:
-        raise PasskeyError("Этот тип ключа не поддерживается.")
+        raise PasskeyError(tr("This key type is not supported."))
     der = key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     return der, alg
 
@@ -131,9 +133,9 @@ def _client_data(raw, kind, challenge, origin):
     if cd.get("type") != kind:
         raise PasskeyError("bad type")
     if not secrets.compare_digest(str(cd.get("challenge", "")), b64u(challenge)):
-        raise PasskeyError("Запрос устарел. Попробуйте ещё раз.")
+        raise PasskeyError(tr("The request has expired. Try again."))
     if cd.get("origin") != origin:
-        raise PasskeyError("Ключ создан для другого сайта.")
+        raise PasskeyError(tr("The key was created for another site."))
     if cd.get("crossOrigin"):
         raise PasskeyError("bad origin")
 
@@ -142,16 +144,16 @@ def _auth_data_head(ad, rp_id):
     if len(ad) < 37:
         raise PasskeyError("bad authData")
     if not secrets.compare_digest(ad[:32], hashlib.sha256(rp_id.encode()).digest()):
-        raise PasskeyError("Ключ создан для другого сайта.")
+        raise PasskeyError(tr("The key was created for another site."))
     flags = ad[32]
     if not flags & 0x01:
-        raise PasskeyError("Нет подтверждения присутствия.")
+        raise PasskeyError(tr("User presence was not confirmed."))
     if not flags & 0x04:
-        raise PasskeyError("Нужно подтвердить вход лицом, отпечатком или кодом устройства.")
+        raise PasskeyError(tr("You need to confirm sign-in with your face, fingerprint or device code."))
     return flags, int.from_bytes(ad[33:37], "big")
 
 
-# ---------- параметры для браузера ----------
+# ---------- parameters for the browser ----------
 
 def registration_options(rp_id, rp_name, user_id, username, challenge, exclude_ids):
     return {
@@ -174,7 +176,7 @@ def login_options(rp_id, challenge, allow_ids=None):
 
 
 def user_handle(user_id):
-    """Постоянный непрозрачный ID пользователя для ключа (не логин и не номер в базе в открытом виде)."""
+    """A permanent opaque user ID for the key (neither the login nor the database number in plain form)."""
     from . import store
     return hmac_sha256(store._pepper(), b"passkey-user:" + str(user_id).encode())[:32]
 
@@ -184,10 +186,10 @@ def hmac_sha256(key, msg):
     return _h.new(key if isinstance(key, bytes) else str(key).encode(), msg, hashlib.sha256).digest()
 
 
-# ---------- проверка ответов браузера ----------
+# ---------- verification of browser responses ----------
 
 def verify_registration(cred, challenge, origin, rp_id):
-    """Возвращает (credential_id b64u, public_key_der, alg, sign_count)."""
+    """Returns (credential_id b64u, public_key_der, alg, sign_count)."""
     resp = cred.get("response") if isinstance(cred, dict) else None
     if not isinstance(resp, dict) or cred.get("type") != "public-key":
         raise PasskeyError("bad credential")
@@ -213,7 +215,7 @@ def verify_registration(cred, challenge, origin, rp_id):
 
 
 def verify_login(cred, challenge, origin, rp_id, public_key_der, alg, stored_count):
-    """Проверяет подпись. Возвращает новый счётчик подписей."""
+    """Verifies the signature. Returns the new signature counter."""
     resp = cred.get("response") if isinstance(cred, dict) else None
     if not isinstance(resp, dict) or cred.get("type") != "public-key":
         raise PasskeyError("bad credential")
@@ -232,7 +234,7 @@ def verify_login(cred, challenge, origin, rp_id, public_key_der, alg, stored_cou
         else:
             raise PasskeyError("bad alg")
     except InvalidSignature:
-        raise PasskeyError("Подпись ключа не сошлась.")
-    if (count or stored_count) and count <= stored_count:        # счётчик не вырос: похоже на копию ключа
-        raise PasskeyError("Ключ отклонён: счётчик подписей не вырос.")
+        raise PasskeyError(tr("The key signature did not match."))
+    if (count or stored_count) and count <= stored_count:        # the counter did not grow: looks like a copied key
+        raise PasskeyError(tr("The key was rejected: the signature counter did not increase."))
     return count

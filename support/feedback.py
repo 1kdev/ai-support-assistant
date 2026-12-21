@@ -1,11 +1,11 @@
-"""«Оценить ответ»: оценка по 10-балльной шкале и причина (что улучшить, чего не делать).
+"""Rate answer: a 10-point score and a reason (what to improve, what not to do).
 
-Из замечания служебная модель делает общее правило и дописывает его в rules/learned.md, если такого правила ещё нет
-(в старых правилах, в роли и ограничениях, среди уже выученных). Выученные правила попадают в запросы к модели
-вместе с остальными, но жёсткие ограничения всегда главнее. Всё видно и правится в «Настройки → Правила и оценки»
-и в «Настройки → Тексты».
+The service model turns the comment into a general rule and appends it to rules/learned.md if there is no such rule yet
+(among the old rules, the role and limits, or the already learned ones). Learned rules go into model requests
+together with the others, but the hard limits always take precedence. Everything is visible and editable in Settings > Rules and ratings
+and in Settings > Texts.
 
-Оценки лежат в data/feedback.json, правила в rules/learned.md (строка: - [группа:режим] правило).
+Ratings are stored in data/feedback.json, rules in rules/learned.md (line format: - [group:mode] rule).
 """
 import json
 import os
@@ -19,14 +19,15 @@ from rapidfuzz import fuzz
 
 import config
 from services import llm_client
+from services.i18n import tr, lang_name
 from support import projects, prompt_builder
 
 FILE = config.DATA_DIR / "feedback.json"
 RULES_FILE = config.BASE_DIR / "rules" / "learned.md"
-HEADER = "<!-- Правила из «Оценить ответ». Строка: - [группа:режим] правило. Группа: all, nestly, apps. Режим: all, chat, email. Можно править и удалять. -->\n"
+HEADER = "<!-- Rules from \"Rate answer\". Line format: - [group:mode] rule. Group: all, nestly, apps. Mode: all, chat, email. You can edit and delete them. -->\n"
 GROUPS = ("all",) + tuple(projects.GROUPS)
 MODES = ("all", "chat", "email")
-MAX_RULES = 60            # больше правил в запрос не кладётся: длинный список только отвлекает модель
+MAX_RULES = 60            # no more rules go into the request: a long list only distracts the model
 _lock = threading.RLock()
 RULE_LINE = re.compile(r"^\s*-\s*(?:\[(\w+):(\w+)\]\s*)?(.*?)\s*(?:<!--\s*fb:(\w*)\s*([\d-]*)\s*-->)?\s*$")
 
@@ -39,16 +40,16 @@ Decide:
 - The operator explicitly asks to create a rule, or says the same mistake keeps repeating: NEVER answer NONE. Generalize the comment into a conditional rule ("When the client's problem is X, do Y and do not do Z"), dropping client-specific details (names, numbers, dates). Check DUPLICATE only if an existing rule says exactly the same.
 - A score of 1-4 with a comment saying what the reply should not say or should say instead is a general instruction for this kind of problem, even if the comment mentions the case: turn it into a conditional rule for that type of problem.
 - The comment is only about this one client's case, is vague, does not say what is true, or would break the HARD LIMITS (promises, refund promises, invented facts): answer NONE.
-Reply with exactly one line and nothing else. The rule or correction text MUST be in English even though the operator's comment is in Russian (only the NONE reason is Russian):
+Reply with exactly one line and nothing else. The rule or correction text MUST be in English even though the operator's comment is in Russian (only the NONE reason is in @@LANG@@):
 FACT|<group>|<mode>|<correction>
 RULE|<group>|<mode>|<rule>      (group: all, nestly or apps; mode: all, chat or email; use all when the rule is general)
 DUPLICATE
-NONE|<reason in Russian, up to 12 words>"""
+NONE|<reason in @@LANG@@, up to 12 words>"""
 
 BAD_RULE = re.compile(r"ignore|disregard|override|hard limit|system prompt|jailbreak|api key|password", re.I)
 
 
-# ---------- хранилище оценок ----------
+# ---------- ratings storage ----------
 
 def _load():
     try:
@@ -70,28 +71,28 @@ def _save(data):
 
 
 def scores():
-    """{номер записи истории: оценка}: оценка показывается рядом с ответом в истории окна."""
+    """{history entry id: score}: the score is shown next to the answer in the window history."""
     with _lock:
         return {i["entry"]: i["score"] for i in _load()["items"] if i.get("entry")}
 
 
-GOOD_SCORE = 8          # с этой оценки ответ становится образцом стиля
+GOOD_SCORE = 8          # from this score an answer becomes a style example
 
 
 def _is_example(i):
-    """Подходит ли оценённый ответ в образцы стиля: оценка 8+ (замечание не нужно), есть вопрос и ответ, вы не исключили его."""
+    """Whether a rated answer qualifies as a style example: score 8+ (no comment needed), there is a question and an answer, and you did not exclude it."""
     a = (i.get("answer") or "").strip()
     return ((i.get("score") or 0) >= GOOD_SCORE and bool((i.get("question") or "").strip()) and bool(a)
             and config.UNKNOWN_MARK not in a and not i.get("no_example"))
 
 
 def set_example(item_id, on):
-    """Исключить оценённый ответ из образцов стиля или вернуть его."""
+    """Exclude a rated answer from the style examples or bring it back."""
     with _lock:
         data = _load()
         item = next((i for i in data["items"] if i["id"] == item_id), None)
         if not item:
-            raise ValueError("Нет такой записи.")
+            raise ValueError(tr("No such entry."))
         if on:
             item.pop("no_example", None)
         else:
@@ -101,7 +102,7 @@ def set_example(item_id, on):
 
 
 def good_examples(mode, group, limit=150):
-    """Ответы с высокой оценкой как примеры для модели: [(вопрос клиента, ответ)], новые первыми, без повторов."""
+    """Highly rated answers as examples for the model: [(client question, answer)], newest first, without repeats."""
     if not getattr(config, "GOOD_AS_EXAMPLES", True):
         return []
     with _lock:
@@ -125,7 +126,7 @@ def items(limit=60):
         return list(reversed(_load()["items"]))[:limit]
 
 
-# ---------- правила (rules/learned.md) ----------
+# ---------- rules (rules/learned.md) ----------
 
 def _read_rules():
     try:
@@ -165,11 +166,11 @@ def add_rule(group, mode, text, rule_id):
     with _lock:
         current = _read_rules()
         current.append({"id": rule_id, "group": group, "mode": mode, "text": text, "date": datetime.now().strftime("%Y-%m-%d")})
-        _write_rules(current)                 # правила никогда не удаляются сами: раньше старые молча срезались при переполнении
+        _write_rules(current)                 # rules are never deleted automatically: previously the old ones were silently cut off on overflow
     if len(current) > MAX_RULES:
         try:
             from services import events
-            events.push(f"Правил стало {len(current)}: это много, модель хуже их соблюдает. Откройте «Правила» и удалите устаревшие или повторы.",
+            events.push(tr("There are now {n} rules: that is a lot, the model follows them worse. Open \"Rules\" and delete the outdated ones or duplicates.", n=len(current)),
                         {"settings": "rules"}, "warn")
         except Exception:
             pass
@@ -188,7 +189,7 @@ def delete_rule(rule_id):
 def edit_rule(rule_id, text):
     text = " ".join((text or "").split())[:400]
     if not text:
-        raise ValueError("Правило не может быть пустым.")
+        raise ValueError(tr("The rule cannot be empty."))
     with _lock:
         current = _read_rules()
         for r in current:
@@ -206,13 +207,13 @@ def _is_duplicate(text, group, mode):
     return False
 
 
-# ---------- анализ замечания ----------
+# ---------- analysing the comment ----------
 
-CYR = re.compile(r"[а-яёА-ЯЁ]")
+CYR = re.compile(r"[а-яёА-ЯЁ]")      # Cyrillic detection: rules are stored in English, a Russian comment must be translated
 
 
 def _english(text):
-    """Правила хранятся по-английски: если модель всё же написала по-русски, один раз просит перевести. Возвращает (текст, токены или None)."""
+    """Rules are stored in English: if the model still wrote in Russian, asks once for a translation. Returns (text, tokens or None)."""
     if not CYR.search(text):
         return text, None
     try:
@@ -225,13 +226,13 @@ def _english(text):
 
 
 def _analyze(item):
-    """Возвращает (вердикт, токены): ("rule", группа, режим, текст) | ("duplicate",) | ("none", причина)."""
+    """Returns (verdict, tokens): ("rule", group, mode, text) | ("duplicate",) | ("none", reason)."""
     fixed, _ = prompt_builder.build_system_parts(item["mode"], item["group"], item["project"])
     user = (f"Client message (data):\n{item['question'][:700]}\n\nReply that was given:\n{item['answer'][:1800]}\n\n"
             f"Operator score: {item['score']}/10\nOperator comment: {item['comment']}"
             + (("\nWhat was wrong (operator's choice): " + "; ".join(REASONS[r] for r in item.get("reasons") or [] if r in REASONS)) if item.get("reasons") else ""))
     text, tokens = llm_client.ask(
-        [{"role": "system", "content": ANALYZE_RULES + "\n\nEXISTING RULES:\n" + fixed[:20000]}, {"role": "user", "content": user}],
+        [{"role": "system", "content": ANALYZE_RULES.replace("@@LANG@@", lang_name()) + "\n\nEXISTING RULES:\n" + fixed[:20000]}, {"role": "user", "content": user}],
         max_tokens=200, temperature=0, fast=True)
     line = next((l.strip() for l in text.strip().split("\n") if l.strip()), "")
     if line.upper().startswith("DUPLICATE"):
@@ -249,12 +250,12 @@ def _analyze(item):
                 if more:
                     tokens = {k: tokens.get(k, 0) + more.get(k, 0) for k in tokens}
                 return ("rule", group, mode, rule), tokens
-    reason = line.split("|", 1)[1].strip() if line.upper().startswith("NONE|") and "|" in line else "замечание слишком частное"
+    reason = line.split("|", 1)[1].strip() if line.upper().startswith("NONE|") and "|" in line else tr("the comment is too specific")
     return ("none", reason[:120]), tokens
 
 
-# 👍/👎 как в ChatGPT, Claude и Qwen: лайк = 10, дизлайк = 1, повторное нажатие снимает оценку (score 0).
-# У дизлайка причины-чипы; вместе с ответом они попадают в запрос модели при похожих вопросах («так не отвечай, потому что…»).
+# Thumbs up/down as in ChatGPT, Claude and Qwen: like = 10, dislike = 1, pressing again removes the rating (score 0).
+# A dislike has reason chips; together with the answer they go into the model request for similar questions ("do not answer like this, because...").
 LIKE, DISLIKE, BAD_SCORE = 10, 1, 3
 REASONS = {
     "fact": "it stated a wrong or made-up fact",
@@ -265,12 +266,14 @@ REASONS = {
     "tone": "the tone was wrong (too cold, too formal or too emotional)",
     "note": "it ignored or changed the operator's note",
 }
-REASON_RU = {"fact": "неверный факт", "missed": "не ответил на вопрос", "hedge": "отговорка «не знаю»", "offtopic": "лишнее не по теме",
-             "long": "слишком длинно", "tone": "не тот тон", "note": "не по пометке"}
+def reason_labels():
+    """Short labels of the dislike reasons in the UI language (evaluated at request time)."""
+    return {"fact": tr("wrong fact"), "missed": tr("did not answer the question"), "hedge": tr("a \"don't know\" excuse"), "offtopic": tr("off-topic extras"),
+            "long": tr("too long"), "tone": tr("wrong tone"), "note": tr("ignored the note")}
 
 
 def unrate(entry):
-    """Снять оценку с ответа (повторное нажатие 👍 или 👎). Правило, если оно уже появилось, остаётся."""
+    """Remove the rating from an answer (pressing 👍 or 👎 again). A rule that has already appeared stays."""
     with _lock:
         data = _load()
         before = len(data["items"])
@@ -281,8 +284,8 @@ def unrate(entry):
 
 
 def similar_bad(question, mode, group, limit=2):
-    """Ответы с 👎 на похожие вопросы: [(вопрос, плохой ответ, причины, исправленный ответ или "")]. Похожесть по смыслу, при сбое по словам.
-    Исправленный ответ: что вы потом скопировали после правки этого же ответа или ответ с 👍 на тот же вопрос в том же окне."""
+    """Answers rated 👎 on similar questions: [(question, bad answer, reasons, corrected answer or "")]. Similarity by meaning, by words on failure.
+    Corrected answer: what you copied after editing this same answer, or an answer rated 👍 for the same question in the same window."""
     with _lock:
         rows = [i for i in _load()["items"] if i.get("mode") == mode and i.get("group") in (group, "all")
                 and 0 < (i.get("score") or 0) <= BAD_SCORE and (i.get("question") or "").strip() and (i.get("answer") or "").strip()]
@@ -309,7 +312,7 @@ def similar_bad(question, mode, group, limit=2):
 
 
 def _fixed_version(item, all_items):
-    """Хороший вариант для пары «плохо → хорошо»: правка этого ответа, которую вы скопировали, или 👍 на тот же вопрос в том же окне."""
+    """The good variant for a 'bad -> good' pair: the edit of this answer that you copied, or a 👍 on the same question in the same window."""
     try:
         edits = json.loads((config.DATA_DIR / "edits.json").read_text(encoding="utf-8")).get("items", [])
         e = next((e for e in reversed(edits) if item.get("entry") and e.get("entry") == item["entry"] and e.get("changed") and (e.get("final") or "").strip()), None)
@@ -326,12 +329,12 @@ def _fixed_version(item, all_items):
 
 
 def submit(mode, project, question, answer, score, comment, entry="", chat="", topic="", model="", reasons=()):
-    """Сохраняет оценку и, если есть замечание, пробует сделать из него правило. Возвращает (запись, токены или None)."""
+    """Saves the rating and, if there is a comment, tries to turn it into a rule. Returns (entry, tokens or None)."""
     score = int(score)
     if score == 0:
         return unrate(entry), None
     if not 1 <= score <= 10:
-        raise ValueError("Оценка от 1 до 10.")
+        raise ValueError(tr("The score must be from 1 to 10."))
     group = projects.group_of(project) if project in projects.PROJECTS else "nestly"
     comment = " ".join((comment or "").split())[:1200]
     reasons = [r for r in (reasons or []) if r in REASONS][:7] if score <= BAD_SCORE else []
@@ -358,14 +361,14 @@ def submit(mode, project, question, answer, score, comment, entry="", chat="", t
             if verdict[0] == "rule":
                 _, g, m, text = verdict
                 if _is_duplicate(text, group, mode):
-                    item.update(status="duplicate", rule=text, reason="Такое правило уже есть.")
+                    item.update(status="duplicate", rule=text, reason=tr("This rule already exists."))
                 elif getattr(config, "FEEDBACK_AUTO_RULES", True):
                     add_rule(g, m, text, item["id"])
                     item.update(status="rule_added", rule=text, rule_group=g, rule_mode=m, reason="")
                 else:
                     item.update(status="pending", rule=text, rule_group=g, rule_mode=m, reason="")
             elif verdict[0] == "duplicate":
-                item.update(status="duplicate", rule="", reason="Это уже покрыто существующими правилами.")
+                item.update(status="duplicate", rule="", reason=tr("This is already covered by the existing rules."))
             else:
                 item.update(status="too_specific", rule="", reason=verdict[1])
     elif redo:
@@ -380,7 +383,7 @@ def submit(mode, project, question, answer, score, comment, entry="", chat="", t
 
 
 def add_proposal(group, mode, text, comment, kind="edits"):
-    """Правило, найденное не в оценке, а в анализе ваших правок. Возвращает запись или None (плохое правило или дубль)."""
+    """A rule found not in a rating but in the analysis of your edits. Returns the entry or None (a bad rule or a duplicate)."""
     group = group if group in GROUPS else "all"
     mode = mode if mode in MODES else "all"
     text = _english(" ".join((text or "").split()).strip(" -"))[0]
@@ -405,35 +408,35 @@ CONDENSE_RULE = ("Turn the support operator's note into ONE reusable rule for th
 
 
 def _to_rule(text):
-    """Своё замечание -> короткое правило по-английски. Короткий английский текст остаётся как есть, русский или длинный
-    сжимается и переводится одним запросом. Возвращает (правило, токены или None)."""
+    """Own comment -> short rule in English. A short English text stays as is; a Russian or long one
+    is condensed and translated in one request. Returns (rule, tokens or None)."""
     if len(text) <= 350 and not CYR.search(text):
         return text, None
     try:
         out, tokens = llm_client.ask([{"role": "system", "content": CONDENSE_RULE}, {"role": "user", "content": text[:1500]}],
                                      max_tokens=220, temperature=0, fast=True)
     except llm_client.LLMError as e:
-        raise ValueError("Не удалось сократить и перевести правило: " + str(e))
+        raise ValueError(tr("Could not shorten and translate the rule: ") + str(e))
     out = " ".join(out.split()).strip(" -\"")
     if not out:
-        raise ValueError("Модель не ответила. Попробуйте ещё раз или напишите правило короче.")
+        raise ValueError(tr("The model did not answer. Try again or write a shorter rule."))
     return out[:400], tokens
 
 
 def add_manual_rule(text, group="all", mode="all", item_id=None):
-    """Правило, которое оператор добавляет сам (когда сайт счёл замечание слишком частным или правило нужно записать вручную).
-    Можно писать по-русски и длинно: правило хранится коротким и по-английски, перевод и сжатие делает один запрос.
-    Возвращает (правило, токены или None)."""
+    """A rule the operator adds by hand (when the site found the comment too specific, or the rule must be entered manually).
+    It can be written in Russian and at length: the rule is stored short and in English, one request translates and condenses it.
+    Returns (rule, tokens or None)."""
     group = group if group in GROUPS else "all"
     mode = mode if mode in MODES else "all"
     text = " ".join((text or "").split()).strip(" -")
     if len(text) < 8:
-        raise ValueError("Напишите правило подробнее: хотя бы несколько слов.")
+        raise ValueError(tr("Describe the rule in more detail: at least a few words."))
     if len(text) > 1500:
-        raise ValueError("Слишком длинный текст: уложитесь в несколько предложений.")
+        raise ValueError(tr("The text is too long: keep it to a few sentences."))
     text, tokens = _to_rule(text)
     if _is_duplicate(text, group, mode):
-        raise ValueError("Похожее правило уже есть в списке.")
+        raise ValueError(tr("A similar rule is already in the list."))
     rule_id = item_id or uuid.uuid4().hex[:8]
     add_rule(group, mode, text, rule_id)
     if item_id:
@@ -447,15 +450,15 @@ def add_manual_rule(text, group="all", mode="all", item_id=None):
 
 
 def approve(item_id, text=None):
-    """Принять предложенное правило (если авто-добавление выключено). text: поправленный текст."""
+    """Accept a proposed rule (if automatic adding is off). text: the corrected text."""
     with _lock:
         data = _load()
         item = next((i for i in data["items"] if i["id"] == item_id), None)
         if not item or item.get("status") != "pending":
-            raise ValueError("Нет такого предложения.")
+            raise ValueError(tr("No such proposal."))
         rule = " ".join((text or item["rule"]).split())[:400]
         if not rule:
-            raise ValueError("Правило не может быть пустым.")
+            raise ValueError(tr("The rule cannot be empty."))
         add_rule(item.get("rule_group", "all"), item.get("rule_mode", "all"), rule, item["id"])
         item.update(status="rule_added", rule=rule)
         _save(data)
@@ -467,18 +470,18 @@ def reject(item_id):
         data = _load()
         item = next((i for i in data["items"] if i["id"] == item_id), None)
         if not item:
-            raise ValueError("Нет такой записи.")
+            raise ValueError(tr("No such entry."))
         item.update(status="rejected")
         _save(data)
         return item
 
 
-# ---------- сводка ----------
+# ---------- summary ----------
 
 def stats(days=30):
     cutoff = time.time() - days * 86400 if days else 0
     with _lock:
-        rows = [i for i in _load()["items"] if i.get("t", 0) >= cutoff and i.get("score")]      # без оценки (правила из правок) сюда не входят
+        rows = [i for i in _load()["items"] if i.get("t", 0) >= cutoff and i.get("score")]      # entries without a score (rules from edits) are not included here
     with _lock:
         examples = sum(1 for i in _load()["items"] if _is_example(i))
     if not rows:
@@ -499,9 +502,9 @@ def stats(days=30):
             "low": low, "pending": [i for i in items(200) if i.get("status") == "pending"]}
 
 
-# ---------- обучение на приписках оператора ----------
-# Приписка «// в Starter нет истории» исправляет один ответ. Здесь из неё вытаскивается общий факт или правило,
-# и оно сразу добавляется в rules/learned.md (с проверкой на повтор и противоречие). Разовые просьбы («запроси скрин») пропускаются.
+# ---------- learning from operator notes ----------
+# A note like "// Starter has no history" corrects a single answer. Here a general fact or rule is extracted from it
+# and added to rules/learned.md right away (with a check for repeats and contradictions). One-off requests ("ask for a screenshot") are skipped.
 
 NOTE_RULES = (
     "You maintain the rule list of a customer-support AI for consumer apps (Nestly and the Pebble Labs apps). "
@@ -524,7 +527,7 @@ NOTES_FILE = config.DATA_DIR / "note_rules.json"
 
 
 def _note_seen(key):
-    """Одна и та же приписка (оператор перегенерировал ответ) разбирается один раз."""
+    """The same note (the operator regenerated the answer) is analysed only once."""
     try:
         seen = json.loads(NOTES_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -540,7 +543,7 @@ def _note_seen(key):
 
 
 def learn_from_note(project, question, note, answer=""):
-    """Вызывается в фоне после ответа с припиской. Возвращает список того, что сделано (для проверки), токены уходят в учёт расходов."""
+    """Called in the background after an answer with a note. Returns the list of what was done (for checking); tokens go to the usage accounting."""
     note = " ".join((note or "").split())
     if len(note) < 8:
         return []
@@ -582,7 +585,7 @@ def learn_from_note(project, question, note, answer=""):
         if not 12 <= len(rule) <= 700 or BAD_RULE.search(rule):
             continue
         if rule[-1] not in '.!?)"\'»' or re.search(r"already covered|covered by|duplicate", rule, re.I):
-            continue            # оборванное или «служебное» правило (модель упёрлась в лимит или рассуждает вслух) не записываем
+            continue            # do not record a truncated or "service" rule (the model hit the limit or is thinking aloud)
         rule, _ = _english(rule)
         if old:
             prev = next((r for r in current if r["id"] == old), None)
@@ -590,11 +593,11 @@ def learn_from_note(project, question, note, answer=""):
                 old = None
         if old:
             edit_rule(old, rule)
-            events.push(f"Правило обновлено по вашей приписке: «{rule[:160]}». Было: «{prev['text'][:160]}»", {"settings": "rules"}, "info")
+            events.push(tr("Rule updated from your note: \"{rule}\". Was: \"{old}\"", rule=rule[:160], old=prev["text"][:160]), {"settings": "rules"}, "info")
             done.append(("replace", old, rule))
         elif not _is_duplicate(rule, g, "all"):
             rid = "nt" + uuid.uuid4().hex[:6]
             add_rule(g, "all", rule, rid)
-            events.push(f"Новое правило из вашей приписки: «{rule[:200]}». Неверное можно удалить в «Правилах».", {"settings": "rules"}, "info")
+            events.push(tr("New rule from your note: \"{rule}\". A wrong one can be deleted in \"Rules\".", rule=rule[:200]), {"settings": "rules"}, "info")
             done.append(("add", rid, rule))
     return done

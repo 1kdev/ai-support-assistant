@@ -1,13 +1,13 @@
-"""Вызов модели через OpenRouter (OpenAI-совместимый API).
+"""Calling the model through OpenRouter (OpenAI-compatible API).
 
-Что умеет:
-- обычный запрос и потоковый (ответ приходит по кусочкам, первые слова видны через секунду);
-- кэш запроса (prompt caching): постоянная часть запроса помечается маркером кэша у Claude и Qwen,
-  у остальных моделей кэш включается сам, а запросы одного типа идут к одному провайдеру (session_id),
-  чтобы кэш не пропадал;
-- выбор провайдера: «самый быстрый», «самый дешёвый» или конкретный (config.PROVIDER);
-- служебная дешёвая модель (config.FAST_MODEL) для определения языка и переводов (fast=True);
-- один общий клиент на все запросы: соединение с OpenRouter переиспользуется.
+What it does:
+- a regular request and a streaming one (the answer arrives in pieces, the first words are visible after a second);
+- request caching (prompt caching): the constant part of the request is marked with a cache marker for Claude and Qwen,
+  for other models caching turns on by itself, and requests of one kind go to one provider (session_id)
+  so that the cache is not lost;
+- provider choice: "fastest", "cheapest" or a specific one (config.PROVIDER);
+- a cheap service model (config.FAST_MODEL) for language detection and translations (fast=True);
+- one shared client for all requests: the connection to OpenRouter is reused.
 """
 import re
 import threading
@@ -16,12 +16,13 @@ import time
 import openai
 
 import config
+from services.i18n import tr
 from services import events
 
 
 class LLMError(Exception):
-    """Ошибка с понятным текстом, который можно показать оператору.
-    retry=True: сбой на стороне модели или сети (таймаут, 429, 5xx, нет провайдера): стоит попробовать запасную модель."""
+    """An error with readable text that can be shown to the operator.
+    retry=True: a failure on the model or network side (timeout, 429, 5xx, no provider): worth trying the fallback model."""
 
     def __init__(self, message="", retry=False):
         super().__init__(message)
@@ -29,14 +30,14 @@ class LLMError(Exception):
 
 
 _client_lock = threading.Lock()
-_client = None          # (подпись настроек, клиент)
-_served = {}            # модель -> провайдер, который ответил последним
-_no_marker = set()      # модели, у которых провайдер отклонил маркеры кэша: дальше без них
-_no_marker_reason = {}  # модель -> что ответил провайдер, когда отклонил маркеры
+_client = None          # (settings signature, client)
+_served = {}            # model -> the provider that answered last
+_no_marker = set()      # models whose provider rejected the cache markers: no markers for them from now on
+_no_marker_reason = {}  # model -> what the provider said when it rejected the markers
 
-# У этих семейств кэш включается маркером cache_control; у остальных (OpenAI, DeepSeek, Gemini, Grok...) он автоматический.
-# Измерено на реальных запросах Qwen3.8 Flash (Alibaba): с маркером кэш не срабатывал вообще (0% из 10 разных вопросов подряд),
-# а без маркера срабатывал автоматически на 40-55% входа и без наценки за запись. Поэтому маркер ставится только Claude.
+# For these families caching is switched on with a cache_control marker; for the others (OpenAI, DeepSeek, Gemini, Grok...) it is automatic.
+# Measured on real Qwen3.8 Flash (Alibaba) requests: with a marker the cache never hit (0% out of 10 different questions in a row),
+# while without a marker it hit automatically on 40-55% of the input and with no write surcharge. So the marker is only set for Claude.
 EXPLICIT_CACHE_FAMILIES = ("anthropic",)
 
 
@@ -45,25 +46,25 @@ def _get_client():
     sig = (config.API_KEY, config.BASE_URL, config.REQUEST_TIMEOUT)
     with _client_lock:
         if _client is None or _client[0] != sig:
-            # max_retries=1: библиотека по умолчанию повторяет запрос дважды с паузами, и зависший ответ мог ждать минутами;
-            # дальше страхует запасная модель (FALLBACK_MODEL)
+            # max_retries=1: by default the library repeats a request twice with pauses, and a stuck answer could wait for minutes;
+            # beyond that the fallback model (FALLBACK_MODEL) takes over
             _client = (sig, openai.OpenAI(api_key=config.API_KEY, base_url=config.BASE_URL,
                                           timeout=config.REQUEST_TIMEOUT, max_retries=1))
         return _client[1]
 
 
 def served(model=None):
-    """Какой провайдер ответил последним на эту модель («Alibaba», «Anthropic»...). Пусто, если ещё не отвечал."""
+    """Which provider answered last for this model ("Alibaba", "Anthropic"...). Empty if none has answered yet."""
     return _served.get(model or config.MODEL, "")
 
 
 def fast_model():
-    """Дешёвая быстрая модель для служебных задач; не задана: основная."""
+    """Cheap fast model for service tasks; if not set: the main model."""
     return (getattr(config, "FAST_MODEL", "") or "").strip() or config.MODEL
 
 
 def _routing(model):
-    """Выбор провайдера (только для основной модели: название провайдера относится к ней)."""
+    """Provider choice (for the main model only: the provider name belongs to it)."""
     choice = (getattr(config, "PROVIDER", "") or "").strip()
     if not choice or model != config.MODEL:
         return None
@@ -74,46 +75,46 @@ def _routing(model):
 
 def _cache_marker(model=""):
     marker = {"type": "ephemeral"}
-    # час доступен только у Claude; Alibaba (Qwen) держит кэш 5 минут, и лишнее поле ttl ей только мешает
+    # an hour is only available for Claude; Alibaba (Qwen) keeps the cache for 5 minutes, and the extra ttl field only gets in its way
     if getattr(config, "PROMPT_CACHE_TTL", "5m") == "1h" and model.split("/")[0] == "anthropic":
         marker["ttl"] = "1h"
     return marker
 
 
 def cache_advice(model, provider=""):
-    """Подсказка для настроек: умеет ли выбранная модель (и провайдер) кэш запроса. Берётся из данных OpenRouter о провайдерах модели.
-    Возвращает (статус, текст): ok / no / warn / unknown."""
+    """Hint for the settings: whether the chosen model (and provider) supports request caching. Taken from OpenRouter's data on the model providers.
+    Returns (status, text): ok / no / warn / unknown."""
     from services import models
     if model in _no_marker:
-        return "warn", ("Маркеры кэша для этой модели отключены: провайдер отклонил запрос с ними (" + (_no_marker_reason.get(model) or "ошибка 400") +
-                        "). Нажмите «Сохранить» в настройках, чтобы попробовать снова, или смените провайдера.")
+        return "warn", (tr("Cache markers are turned off for this model: the provider rejected the request with them ({reason}). Press Save in the settings to try again, or change the provider.",
+                        reason=_no_marker_reason.get(model) or tr("error 400")))
     try:
         rows = models.providers(model)
     except Exception:
         rows = None
     if not rows:
-        return "unknown", "Не удалось узнать у OpenRouter, поддерживает ли эта модель кэш. Если в статистике постоянно «из кэша 0», значит, он не работает."
+        return "unknown", tr("Could not find out from OpenRouter whether this model supports caching. If the statistics constantly show \"from cache 0\", it does not work.")
     slug = (provider or "").strip().lower()
     chosen = next((r for r in rows if r["slug"] == slug), None) if slug and not slug.startswith("sort:") else None
 
     def kind(r):
         if model.split("/")[0] == "anthropic" and r.get("explicit_cache"):
-            return "явный"
+            return "explicit"
         if r.get("implicit_cache") or r.get("cache_read") is not None or r.get("explicit_cache"):
-            return "автоматический"
+            return "automatic"
         return ""
     if chosen:
         k = kind(chosen)
-        if k == "явный":
-            return "ok", "У провайдера " + chosen["name"] + " есть явный кэш (цена чтения и записи указана): сайт ставит маркер, кэш должен работать. Хранится около 5 минут."
+        if k == "explicit":
+            return "ok", tr("Provider {name} has explicit caching (read and write prices are listed): the site sets a marker, the cache should work. It is kept for about 5 minutes.", name=chosen["name"])
         if k:
-            return "ok", "У провайдера " + chosen["name"] + " автоматический кэш: маркеры не нужны и сайт их не ставит. Читается обычно 40-55% запроса; попадание не гарантировано, кэш хранится несколько минут."
+            return "ok", tr("Provider {name} has automatic caching: markers are not needed and the site does not set them. Usually 40-55% of the request is read; a hit is not guaranteed, the cache is kept for a few minutes.", name=chosen["name"])
         names = [r["name"] for r in rows if kind(r)]
-        return "no", ("У провайдера " + chosen["name"] + " цены за кэш нет, значит, кэша нет." + (" Кэш есть у: " + ", ".join(names) + "." if names else ""))
+        return "no", (tr("Provider {name} has no cache price, so no cache.", name=chosen["name"]) + (" " + tr("Caching is available at: {names}.", names=", ".join(names)) if names else ""))
     with_cache = [r["name"] for r in rows if kind(r)]
     if not with_cache:
-        return "no", "Ни у одного провайдера этой модели нет кэша запроса."
-    return "ok", ("Кэш есть у провайдеров: " + ", ".join(with_cache) + ". При «Автоматически» запрос может уйти к провайдеру без кэша: выберите одного из них в карточке «Провайдер».")
+        return "no", tr("No provider of this model has request caching.")
+    return "ok", tr("Caching is available at these providers: {names}. With \"Automatic\" the request may go to a provider without a cache: choose one of them in the Provider card.", names=", ".join(with_cache))
 
 
 def _use_markers(model):
@@ -122,8 +123,8 @@ def _use_markers(model):
 
 
 def _prepare(messages, markers, model=""):
-    """Копия сообщений для отправки. Системное сообщение с пометкой cache_split делится на постоянную и меняющуюся
-    части; при markers на конец постоянной ставится маркер кэша. Пометка cache_split наружу не уходит никогда."""
+    """A copy of the messages to send. A system message marked cache_split is divided into a constant and a changing
+    part; with markers a cache marker is put at the end of the constant part. The cache_split mark never leaves the app."""
     out = []
     for m in messages:
         m = dict(m)
@@ -140,32 +141,32 @@ def _prepare(messages, markers, model=""):
 
 
 def _translate(e, model):
-    """Ошибка библиотеки openai -> LLMError с понятным текстом."""
+    """An openai library error -> LLMError with readable text."""
     if isinstance(e, LLMError):
         return e
     if isinstance(e, openai.AuthenticationError):
-        return LLMError("OpenRouter отклонил ключ API. Проверьте ключ в разделе «Настройки».")
+        return LLMError(tr("OpenRouter rejected the API key. Check the key in Settings."))
     if isinstance(e, openai.RateLimitError):
-        return LLMError("Превышен лимит запросов OpenRouter. Подождите минуту и попробуйте ещё раз.", retry=True)
+        return LLMError(tr("OpenRouter request limit exceeded. Wait a minute and try again."), retry=True)
     if isinstance(e, openai.APITimeoutError):
-        return LLMError("Модель не ответила вовремя. Попробуйте ещё раз или выберите провайдера побыстрее в «Настройки → Модели».", retry=True)
+        return LLMError(tr("The model did not answer in time. Try again or choose a faster provider in Settings -> Models."), retry=True)
     if isinstance(e, openai.APIConnectionError):
-        return LLMError("Нет связи с OpenRouter. Проверьте интернет.", retry=True)
+        return LLMError(tr("Cannot reach OpenRouter. Check your internet connection."), retry=True)
     if isinstance(e, openai.APIStatusError):
         if e.status_code == 402:
-            return LLMError("На балансе OpenRouter недостаточно средств. Пополните баланс на openrouter.ai.")
+            return LLMError(tr("Not enough funds on the OpenRouter balance. Top it up at openrouter.ai."))
         if e.status_code == 404:
             if "image" in str(e.message).lower():
-                return LLMError(f"Модель «{model}» не принимает изображения. Выберите в «Настройках» модель с поддержкой картинок (на openrouter.ai/models в Input modalities должно быть image).")
+                return LLMError(tr("Model \"{model}\" does not accept images. Choose a model with image support in Settings (on openrouter.ai/models Input modalities must include image).", model=model))
             if "endpoint" in str(e.message).lower() or "provider" in str(e.message).lower():
-                return LLMError(f"Для модели «{model}» нет подходящего провайдера. В «Настройки → Модели» выберите провайдера «Автоматически».", retry=True)
-            return LLMError(f"Модель «{model}» не найдена на OpenRouter. Проверьте название в «Настройках».", retry=True)
-        # Остальные коды (400, 5xx и т.д.)
+                return LLMError(tr("There is no suitable provider for model \"{model}\". In Settings -> Models choose the \"Automatic\" provider.", model=model), retry=True)
+            return LLMError(tr("Model \"{model}\" was not found on OpenRouter. Check the name in Settings.", model=model), retry=True)
+        # Other codes (400, 5xx etc.)
         detail = str(e.message or "")[:300]
         if "image" in detail.lower():
-            return LLMError(f"OpenRouter не принял картинку ({e.status_code}): {detail}. Попробуйте фото поменьше или в другом формате.")
-        return LLMError(f"Ошибка OpenRouter ({e.status_code}): {detail}", retry=e.status_code >= 500)
-    return LLMError(f"Ошибка при обращении к OpenRouter: {e}")
+            return LLMError(tr("OpenRouter did not accept the image ({code}): {detail}. Try a smaller photo or another format.", code=e.status_code, detail=detail))
+        return LLMError(tr("OpenRouter error ({code}): {detail}", code=e.status_code, detail=detail), retry=e.status_code >= 500)
+    return LLMError(tr("Error while contacting OpenRouter: {err}", err=e))
 
 
 def _problem_text(problem):
@@ -178,27 +179,27 @@ def _tokens(u):
         "prompt_tokens": getattr(u, "prompt_tokens", 0) or 0,
         "completion_tokens": getattr(u, "completion_tokens", 0) or 0,
         "cached_tokens": getattr(details, "cached_tokens", 0) or 0,
-        # Стоимость запроса в долларах: OpenRouter сам присылает её в ответе (с учётом скидки за кэш).
+        # Request cost in dollars: OpenRouter sends it itself in the answer (including the cache discount).
         "cost": float(getattr(u, "cost", 0) or 0),
     }
 
 
 def _run(messages, model, max_tokens, temperature, extra, stream):
-    """Один запрос. Генератор: при stream отдаёт ("delta", текст), в конце всегда ("end", текст, токены, провайдер)."""
+    """One request. A generator: with stream it yields ("delta", text), and at the end always ("end", text, tokens, provider)."""
     client = _get_client()
     kwargs = dict(model=model, messages=messages, max_tokens=max_tokens, extra_body=extra,
                   temperature=config.TEMPERATURE if temperature is None else temperature)
     if not stream:
         completion = client.chat.completions.create(**kwargs)
-        # OpenRouter иногда возвращает ошибку провайдера внутри успешного ответа.
+        # OpenRouter sometimes returns a provider error inside a successful response.
         problem = getattr(completion, "error", None)
         if problem:
-            raise LLMError(f"Ошибка модели: {_problem_text(problem)}", retry=True)
+            raise LLMError(tr("Model error: {err}", err=_problem_text(problem)), retry=True)
         if not completion.choices:
-            raise LLMError("Модель вернула пустой ответ. Попробуйте ещё раз.", retry=True)
+            raise LLMError(tr("The model returned an empty answer. Try again."), retry=True)
         text = (completion.choices[0].message.content or "").strip()
         if not text:
-            raise LLMError("Модель вернула пустой ответ. Попробуйте ещё раз.", retry=True)
+            raise LLMError(tr("The model returned an empty answer. Try again."), retry=True)
         yield ("end", text, _tokens(completion.usage), getattr(completion, "provider", "") or "")
         return
 
@@ -206,7 +207,7 @@ def _run(messages, model, max_tokens, temperature, extra, stream):
     for chunk in client.chat.completions.create(stream=True, stream_options={"include_usage": True}, **kwargs):
         problem = getattr(chunk, "error", None)
         if problem:
-            raise LLMError(f"Ошибка модели: {_problem_text(problem)}", retry=True)
+            raise LLMError(tr("Model error: {err}", err=_problem_text(problem)), retry=True)
         provider = provider or getattr(chunk, "provider", "") or ""
         if getattr(chunk, "usage", None):
             usage = chunk.usage
@@ -217,7 +218,7 @@ def _run(messages, model, max_tokens, temperature, extra, stream):
                 yield ("delta", piece)
     text = "".join(parts).strip()
     if not text:
-        raise LLMError("Модель вернула пустой ответ. Попробуйте ещё раз.", retry=True)
+        raise LLMError(tr("The model returned an empty answer. Try again."), retry=True)
     yield ("end", text, _tokens(usage), provider)
 
 
@@ -225,13 +226,13 @@ _fallback_notified = [0.0]
 
 
 def _attempt_model(messages, model, max_tokens, temperature, fast, session, stream, web=False, think=False):
-    """Один запрос к одной модели (с повтором без маркеров кэша, если провайдер их не принял)."""
+    """One request to one model (retried without cache markers if the provider did not accept them)."""
     if not config.API_KEY:
-        raise LLMError("Не задан ключ API. Впишите ключ OpenRouter в разделе «Настройки».")
+        raise LLMError(tr("The API key is not set. Enter the OpenRouter key in Settings."))
     max_tokens = max_tokens or config.MAX_ANSWER_TOKENS
-    # Режим размышления выключается параметром OpenRouter «reasoning».
+    # Thinking mode is switched off with the OpenRouter "reasoning" parameter.
     extra = {} if config.ENABLE_THINKING else {"reasoning": {"enabled": False}}
-    if think:                                 # кнопка «Размышление»: модель сначала обдумывает ответ (часть токенов уходит на раздумье)
+    if think:                                 # the "Thinking" button: the model first thinks the answer over (part of the tokens goes on thinking)
         extra["reasoning"] = {"effort": "medium", "exclude": True}
         max_tokens = max_tokens * 3
     route = _routing(model)
@@ -239,8 +240,8 @@ def _attempt_model(messages, model, max_tokens, temperature, fast, session, stre
         extra["provider"] = route
     if session and not fast:
         extra["session_id"] = str(session)[:256]
-    if web:                                   # «Поиск в интернете»: OpenRouter ищет в сети и прикладывает найденное к запросу (платно, ~$0.02)
-        # поисковик указан явно: без него OpenRouter берёт «встроенный» поиск модели, а у Qwen его нет, и запрос молча уходит без поиска
+    if web:                                   # "Web search": OpenRouter searches the web and attaches the findings to the request (paid, ~$0.02)
+        # the search engine is specified explicitly: without it OpenRouter uses the model's "built-in" search, Qwen has none, and the request silently goes without a search
         extra["plugins"] = [{"id": "web", "engine": "exa", "max_results": 5,
                               "search_prompt": "Web search results (use them as facts; do not cite them with markdown links or citation marks):"}]
 
@@ -259,7 +260,7 @@ def _attempt_model(messages, model, max_tokens, temperature, fast, session, stre
         except LLMError:
             raise
         except openai.APIStatusError as e:
-            # Провайдер не принял маркеры кэша: пробуем ещё раз без них и запоминаем (запрос с ошибкой 400 не тарифицируется)
+            # The provider did not accept the cache markers: we try again without them and remember it (a request with a 400 error is not billed)
             if attempt == 0 and markers and e.status_code == 400 and not started:
                 _no_marker.add(model)
                 _no_marker_reason[model] = str(getattr(e, "message", "") or e)[:240]
@@ -271,12 +272,12 @@ def _attempt_model(messages, model, max_tokens, temperature, fast, session, stre
 
 
 def cache_probe(model=None):
-    """Проверка кэша запроса вживую: два одинаковых запроса подряд с длинной постоянной частью (около 2,5 тысячи токенов).
-    Показывает, сколько провайдер записал в кэш и прочитал из него. Стоит доли цента. Возвращает {"calls": [...], "verdict": текст, "ok": bool, "tokens": суммарные токены}."""
+    """Live request-cache check: two identical requests in a row with a long constant part (about 2.5 thousand tokens).
+    Shows how much the provider wrote to the cache and read from it. Costs a fraction of a cent. Returns {"calls": [...], "verdict": text, "ok": bool, "tokens": total tokens}."""
     import time as _t
     model = model or config.MODEL
     if not config.API_KEY:
-        raise LLMError("Не задан ключ API. Впишите ключ OpenRouter в разделе «Настройки».")
+        raise LLMError(tr("The API key is not set. Enter the OpenRouter key in Settings."))
     nonce = f"cache-test-{int(_t.time())}"
     body = " ".join(f"Support rule {i}: keep answers short, polite and accurate, use only facts from the knowledge base." for i in range(1, 150))
     fixed = f"{nonce}\n" + body
@@ -305,27 +306,27 @@ def cache_probe(model=None):
             _t.sleep(1.5)
     first, second = calls
     if second["read"] > 0:
-        verdict, ok = f"Кэш работает: во втором запросе из кэша прочитано {second['read']} токенов из {second['prompt']}.", True
+        verdict, ok = tr("The cache works: the second request read {read} tokens of {prompt} from the cache.", read=second["read"], prompt=second["prompt"]), True
     elif first["write"] > 0:
-        verdict, ok = (f"Кэш записывается ({first['write']} токенов), но второй запрос его не прочитал. Это значит, что запросы ушли к разным серверам провайдера "
-                       f"или он хранит кэш недолго. Попробуйте выбрать провайдера вручную."), False
+        verdict, ok = tr("The cache is written ({write} tokens), but the second request did not read it. This means the requests went to different provider servers "
+                          "or it keeps the cache only briefly. Try choosing a provider manually.", write=first["write"]), False
     else:
-        verdict, ok = ("Провайдер не записал кэш вообще. " + ("Маркер кэша отправлен, но он проигнорирован или не поддерживается этим провайдером. " if markers else
-                       "Для этой модели маркеры не отправляются (кэш у неё должен быть автоматическим). ") +
-                       "Смените провайдера в карточке «Провайдер» или модель."), False
+        verdict, ok = (tr("The provider did not write the cache at all.") + " " + (tr("The cache marker was sent but ignored or not supported by this provider.") if markers else
+                       tr("No markers are sent for this model (its cache should be automatic).")) + " " +
+                       tr("Change the provider in the Provider card or the model.")), False
     return {"calls": calls, "verdict": verdict, "ok": ok, "markers": markers, "model": model, "tokens": total}
 
 
 def ask_stream(messages, model=None, max_tokens=None, temperature=None, fast=False, session=None, stream=True, web=False, think=False):
-    """Запрос к модели как генератор: ("delta", текст) по мере поступления, ("reset",) если ответ начат заново
-    запасной моделью, и в конце ("end", текст, токены, какая модель ответила).
+    """A model request as a generator: ("delta", text) as it arrives, ("reset",) if the answer was restarted
+    by the fallback model, and at the end ("end", text, tokens, which model answered).
 
-    fast: служебная задача, модель config.FAST_MODEL.
-    session: общий ключ для запросов одного вида (например «support-nestly-chat»): OpenRouter отправляет их
-             к одному провайдеру, и кэш запроса не пропадает.
-    stream=False: ответ целиком, без кусочков (генератор отдаёт только "end").
-    Запасная модель (config.FALLBACK_MODEL): если основная не ответила из-за сбоя (таймаут, 429, 5xx, нет провайдера,
-    пустой ответ), тот же запрос уходит на запасную. Ошибки ключа и баланса запасной не лечатся и показываются сразу."""
+    fast: a service task, model config.FAST_MODEL.
+    session: a shared key for requests of one kind (e.g. "support-nestly-chat"): OpenRouter sends them
+             to one provider, and the request cache is not lost.
+    stream=False: the whole answer, no pieces (the generator yields only "end").
+    Fallback model (config.FALLBACK_MODEL): if the main one did not answer because of a failure (timeout, 429, 5xx, no provider,
+    empty answer), the same request goes to the fallback. Key and balance errors are not cured by the fallback and are shown at once."""
     model = model or (fast_model() if fast else config.MODEL)
     chain = [model]
     spare = (getattr(config, "FALLBACK_MODEL", "") or "").strip()
@@ -345,20 +346,20 @@ def ask_stream(messages, model=None, max_tokens=None, temperature=None, fast=Fal
             if i + 1 < len(chain) and e.retry:
                 if started:
                     started = False
-                    yield ("reset",)                     # кусок ответа уже был показан: запасная модель пишет заново
+                    yield ("reset",)                     # part of the answer was already shown: the fallback model writes it again
                 continue
             raise
 
 
 def _notify_fallback(main, spare):
-    if time.time() - _fallback_notified[0] > 600:           # не чаще раза в 10 минут
+    if time.time() - _fallback_notified[0] > 600:           # at most once every 10 minutes
         _fallback_notified[0] = time.time()
-        events.push(f"Основная модель не ответила, ответила запасная: {spare}", {"settings": "model"}, "warn")
+        events.push("The main model did not answer, the fallback answered: {spare}", {"settings": "model"}, "warn", spare=spare)
 
 
 def ask(messages, model=None, max_tokens=None, temperature=None, fast=False, session=None, on_delta=None):
-    """Отправляет запрос. Возвращает (текст ответа, словарь с токенами и стоимостью).
-    on_delta: функция, которая получает ответ по кусочкам (потоковый режим)."""
+    """Sends a request. Returns (answer text, dict with tokens and cost).
+    on_delta: a function that receives the answer in pieces (streaming mode)."""
     end = None
     for ev in ask_stream(messages, model, max_tokens, temperature, fast=fast, session=session, stream=on_delta is not None):
         if ev[0] == "delta":
@@ -391,10 +392,10 @@ GOAL_PROMPT = (
 
 
 def client_goal(prev_question, prev_answer, message, note="", product="", history=(), summarize_branch=False, prev_summary=""):
-    """Служебная модель: что клиент хочет сейчас, с учётом сообщения, на которое он отвечает. Возвращает цель, поисковый запрос, токены, тип сообщения и сводку ветки.
-    По цели подбираются статьи и сохранённые ответы (а не по одному слову «iPhone»), по запросу идёт поиск в интернете.
-    prev_summary: сохранённое резюме ветки до выбранного обмена. Есть резюме: вместо обрезков прошлых обменов модель получает его
-    и выбранный обмен целиком, а новое резюме продолжает старое (длина ветки на размер запроса не влияет)."""
+    """Service model: what the client wants now, taking into account the message they are replying to. Returns the goal, search query, tokens, message type and branch summary.
+    The goal is used to pick articles and saved answers (rather than by a single word like "iPhone"); the query is used for the web search.
+    prev_summary: the stored branch summary up to the selected exchange. If there is one: instead of snippets of past exchanges the model gets it
+    and the selected exchange in full, and the new summary continues the old one (the branch length does not affect the request size)."""
     rolling = bool(summarize_branch and prev_summary)
     q_limit, a_limit = (350, 750) if summarize_branch and not rolling else (800, 1500)
     ctx = (f"Client's earlier message: {prev_question[:q_limit]}\n" if prev_question else "") + (f"Our reply: {prev_answer[:a_limit]}\n" if prev_answer else "")
@@ -465,8 +466,8 @@ VERIFY_PROMPT = (
 
 
 def verify_answer(answer, client_text, note, sources, rules, kind="", screenshot=False, language="", template=""):
-    """Страж: основная модель проверяет черновик по источникам, правилам и пометке. Возвращает (список проблем, токены).
-    Системная часть (инструкция и правила) одинакова у всех вопросов группы: она кэшируется и почти ничего не стоит."""
+    """Guard: the main model checks the draft against the sources, rules and note. Returns (list of problems, tokens).
+    The system part (instruction and rules) is the same for all questions of a group: it is cached and costs almost nothing."""
     system = VERIFY_PROMPT + (rules or "(none)")
     user = (f"Message type: {kind or 'question'}\nScreenshot attached: {'yes' if screenshot else 'no'}\n"
             f"Client language: {language or 'the language of the client message'}\n\n"
@@ -479,7 +480,7 @@ def verify_answer(answer, client_text, note, sources, rules, kind="", screenshot
     lines = [l.strip()[2:].strip() for l in (text or "").splitlines() if l.strip().startswith("- ")]
     ok_words = re.compile(r"\bno\b[\w \-]{0,30}?(?:violation|issue|problem|error)s?\b|^ok\b|nothing to fix|no change needed|no issue|is acceptable|are acceptable|is fine|no problem|not required|matches the|consistent with", re.I)
     lines = [l for l in lines if not ok_words.search(l)]
-    if template:                                  # обязательные части шаблона письма (ссылка на базу, завершение) не считаются ошибкой
+    if template:                                  # required parts of the email template (knowledge base link, closing) are not counted as errors
         urls = re.findall(r"https?://[^\s,]+", template)
         lines = [l for l in lines if not any(u.rstrip('/.') in l for u in urls) and not re.search(r"closing|stock (?:closing|phrase)|greeting", l, re.I)]
     if (text or "").strip().upper().startswith("OK") and not lines:
@@ -497,8 +498,8 @@ WEB_FACTS_PROMPT = (
 
 
 def web_facts(goal, query):
-    """Поиск в интернете отдельным запросом служебной модели: ищет по короткому запросу (а не по всему длинному промпту),
-    выписывает факты по цели клиента. Основная модель потом встраивает их в ответ по своим правилам. Возвращает (факты или "", токены)."""
+    """Web search as a separate service model request: searches by a short query (not by the whole long prompt)
+    and writes out facts for the client's goal. The main model then weaves them into the answer by its own rules. Returns (facts or "", tokens)."""
     extra = {"plugins": [{"id": "web", "engine": "exa", "max_results": 5}]}
     if not config.ENABLE_THINKING:
         extra["reasoning"] = {"enabled": False}
@@ -526,7 +527,7 @@ VISION_PROMPT = (
 )
 
 
-# Для раздела «Ассистент»: на фото код, приложение, ошибки. Код переписывается дословно, ничего не исправляя.
+# For the "Assistant" section: the photo shows code, an app, errors. The code is transcribed verbatim, fixing nothing.
 ASSISTANT_VISION_PROMPT = (
     "You are reading image(s) a user sent to their AI assistant: a screenshot or photo of an app, a web page, code, "
     "an error, a chat, a document or a diagram. Transcribe what is visible as plain text, max 450 words: "
@@ -537,8 +538,8 @@ ASSISTANT_VISION_PROMPT = (
 )
 
 def describe_images(images, question="", prompt=None, max_tokens=700):
-    """Пересказывает картинки текстом. Возвращает (текст, токены).
-    prompt: свой промпт для пересказа; по умолчанию скриншоты клиентов."""
+    """Describes images as text. Returns (text, tokens).
+    prompt: a custom prompt for the description; by default customer screenshots."""
     model = getattr(config, "VISION_MODEL", "") or config.MODEL
     who = "Learner's" if prompt else "Client's"
     text = (prompt or VISION_PROMPT) + (f"\n\n{who} message (for context): {question}" if question else "")

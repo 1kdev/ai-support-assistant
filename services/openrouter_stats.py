@@ -1,8 +1,8 @@
-"""Статистика расходов прямо из OpenRouter (а не из локальных файлов).
+"""Spending statistics straight from OpenRouter (not from local files).
 
-- key_info(): GET /key, работает с обычным ключом. Расход по ключу за сегодня, неделю, месяц и всего,
-  лимит и остаток. Считает всё, что шло через этот ключ, в том числе из других программ.
-- activity(): GET /activity, нужен management-ключ. Расход по дням за последние 30 дней.
+- key_info(): GET /key, works with a regular key. Spending of the key today, this week, this month and in total,
+  limit and remainder. Counts everything that went through this key, including other programs.
+- activity(): GET /activity, needs a management key. Spending per day over the last 30 days.
 """
 import json
 import urllib.error
@@ -10,6 +10,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 import config
+from services.i18n import tr
 
 class ORError(Exception):
     pass
@@ -17,7 +18,7 @@ class ORError(Exception):
 
 def _get(path, key):
     if not key:
-        raise ORError("Ключ не задан.")
+        raise ORError(tr("The key is not set."))
     req = urllib.request.Request(
         config.BASE_URL.rstrip("/") + path,
         headers={"Authorization": "Bearer " + key, "Accept": "application/json"},
@@ -27,12 +28,12 @@ def _get(path, key):
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            raise ORError("OpenRouter не принял ключ (401). Проверьте ключ в «Настройках».")
+            raise ORError(tr("OpenRouter did not accept the key (401). Check the key in Settings."))
         if e.code == 403:
-            raise ORError("Для этих данных нужен management-ключ OpenRouter (403).")
-        raise ORError(f"OpenRouter вернул ошибку {e.code}.")
+            raise ORError(tr("These data need an OpenRouter management key (403)."))
+        raise ORError(tr("OpenRouter returned error {code}.", code=e.code))
     except (urllib.error.URLError, TimeoutError, ValueError) as e:
-        raise ORError(f"Нет связи с OpenRouter: {e}")
+        raise ORError(tr("Cannot reach OpenRouter: {err}", err=e))
 
 
 def key_info():
@@ -50,7 +51,7 @@ def key_info():
 
 def activity():
     if not config.MANAGEMENT_KEY:
-        raise ORError("Для графика из OpenRouter нужен management-ключ: добавьте его в «Настройки → Модель».")
+        raise ORError(tr("The OpenRouter chart needs a management key: add it under Settings -> Model."))
     rows = _get("/activity", config.MANAGEMENT_KEY).get("data") or []
     days = {}
     for r in rows:
@@ -60,7 +61,7 @@ def activity():
         day["tokens"] += int(r.get("prompt_tokens") or 0) + int(r.get("completion_tokens") or 0) + int(r.get("reasoning_tokens") or 0)
     result = sorted((d for d in days.values() if d["date"]), key=lambda d: d["date"])
 
-    # /activity не отдаёт текущий день (UTC): добавляем его из /key
+    # /activity does not return the current day (UTC): we add it from /key
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if not any(d["date"] == today for d in result):
         try:

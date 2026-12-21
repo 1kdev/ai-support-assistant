@@ -1,9 +1,10 @@
-"""Правка готового ответа служебной моделью: «Короче», «Мягче», «Подробнее» и «Перевести мне» (на русский).
+"""Editing a ready answer with the service model: "Shorter", "Softer", "Longer" and "Translate for me" (into the operator's language).
 
-Это дешёвый запрос по уже готовому тексту: основная модель и база знаний не используются.
+This is a cheap request on an already finished text: the main model and the knowledge base are not used.
 """
 import config
 from services import llm_client
+from services.i18n import current_lang, tr
 from support import projects, prompt_builder
 
 BASE = ("You edit a customer-support reply that a human operator will send to a client. "
@@ -17,20 +18,29 @@ ACTIONS = {
     "softer": BASE + "Make the tone warmer, more empathetic and more human, without becoming familiar or adding promises. Length stays about the same.",
     "longer": BASE + "Make the reply a little more detailed: explain each step in a few more words, using only what is already in the reply. "
                      "Do not invent facts. About 30% longer.",
-    "translate": "Translate the customer-support reply below into Russian for the operator who has to check it. "
+    # "{language}" is filled at request time with the operator's UI language (see _action_prompt)
+    "translate": "Translate the customer-support reply below into {language} for the operator who has to check it. "
                  "Output ONLY the translation. Keep line breaks, links, numbers and names unchanged.",
 }
-LABELS = {"shorter": "Короче", "softer": "Мягче", "longer": "Подробнее", "translate": "Перевод на русский"}
+
+
+def labels():
+    """Button labels in the UI language (evaluated at render time, not at import)."""
+    return {"shorter": tr("Shorter"), "softer": tr("Softer"), "longer": tr("Longer"), "translate": tr("Translate to English")}
+
+
+def _action_prompt(action):
+    return ACTIONS[action].replace("{language}", "Russian" if current_lang() == "ru" else "English")
 
 
 def run(action, text, mode="chat"):
-    """Возвращает (новый текст, токены)."""
+    """Returns (new text, tokens)."""
     if action not in ACTIONS:
-        raise ValueError("Неизвестное действие.")
+        raise ValueError(tr("Unknown action."))
     text = (text or "").strip()
     if not text:
-        raise ValueError("Нет текста для правки.")
-    system = ACTIONS[action]
+        raise ValueError(tr("There is no text to edit."))
+    system = _action_prompt(action)
     if mode == "email" and action != "translate":
         system += " This is an email: keep the greeting, the introduction, the closing and the signature as they are."
     room = min(3000, max(300, len(text) // 2 + 400))
@@ -39,7 +49,7 @@ def run(action, text, mode="chat"):
     return prompt_builder.strip_markdown(out).strip(), tokens
 
 
-# ---------- «Поправить»: оператор пишет поправку, основная модель переписывает ответ ----------
+# ---------- "Correct": the operator writes a correction, the main model rewrites the answer ----------
 FIX_TASK = ("# TASK NOW\n"
             "You are correcting your own reply to the client after the support operator's feedback. Apply the operator's correction exactly. "
             "The correction is written by the operator (often in Russian) and is authoritative: facts it states are verified and override "
@@ -50,11 +60,11 @@ FIX_TASK = ("# TASK NOW\n"
 
 
 def fix(text, correction, mode="chat", project="", question="", language=""):
-    """Переписывает ответ по поправке оператора. Основная модель и те же роль, ограничения и правила, что при ответе
-    (их начало запроса совпадает с обычным ответом, поэтому провайдер берёт его из кэша). Возвращает (новый текст, токены)."""
+    """Rewrites the answer according to the operator's correction. The main model and the same role, limits and rules as for a normal answer
+    (the start of the request matches a normal answer, so the provider takes it from its cache). Returns (new text, tokens)."""
     correction = " ".join((correction or "").split())
     if len(correction) < 3:
-        raise ValueError("Напишите, что поправить.")
+        raise ValueError(tr("Write what to correct."))
     group = projects.group_of(project) if project in projects.PROJECTS else "nestly"
     fixed, _, _ = prompt_builder.build_system_parts(mode, group, project, ("", ""), language, with_learned=False, split_volatile=True)
     parts = []
@@ -72,5 +82,5 @@ def fix(text, correction, mode="chat", project="", question="", language=""):
                                  max_tokens=prompt_builder.answer_tokens(mode), temperature=0.3)
     out = prompt_builder.strip_markdown(out).strip()
     if not out or config.UNKNOWN_MARK in out:
-        raise ValueError("Модель не смогла переписать ответ. Попробуйте сформулировать поправку иначе.")
+        raise ValueError(tr("The model could not rewrite the answer. Try wording the correction differently."))
     return out, tokens

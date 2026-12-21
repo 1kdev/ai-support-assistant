@@ -1,7 +1,7 @@
-"""История запросов к модели для графика затрат: файл usage_history.jsonl.
+"""History of model requests for the cost chart: the usage_history.jsonl file.
 
-Одна строка = один запрос: время (мс), токены, стоимость в $, модель.
-Файл лежит рядом с usage.json и не теряется при перезапуске.
+One line = one request: time (ms), tokens, cost in $, model.
+The file sits next to usage.json and survives restarts.
 """
 import json
 import threading
@@ -10,7 +10,7 @@ import time
 import config
 
 _lock = threading.Lock()
-MAX_ROWS = 20000   # больше не читаем: график и так показывает последние 30 дней / 40 запросов
+MAX_ROWS = 20000   # not read beyond this: the chart only shows the last 30 days / 40 requests anyway
 
 
 def add(tokens, cost, model=""):
@@ -37,7 +37,7 @@ def load():
             try:
                 rows.append(json.loads(line))
             except ValueError:
-                continue   # битая строка не должна ломать график
+                continue   # a broken line must not break the chart
     return rows[-MAX_ROWS:]
 
 

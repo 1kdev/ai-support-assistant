@@ -1,1 +1,1 @@
-"""Общие службы: вызов модели, учёт токенов, история расходов, статистика OpenRouter, настройки из интерфейса."""
+"""Shared services: model calls, token accounting, spending history, OpenRouter statistics, settings from the interface."""

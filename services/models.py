@@ -1,9 +1,9 @@
-"""Список моделей и провайдеров OpenRouter с ценами: для выбора модели в «Настройках».
+"""List of OpenRouter models and providers with prices, for choosing a model in "Settings".
 
-Список берётся из открытого API OpenRouter (ключ не нужен), сохраняется в data/models_cache.json
-и обновляется раз в сутки. Нет интернета: показывается последний сохранённый список,
-а если его ещё не было, короткий встроенный (FALLBACK).
-Провайдеры конкретной модели (у кого дешевле, у кого есть кэш запроса) запрашиваются при открытии окна выбора.
+The list comes from the open OpenRouter API (no key needed), is saved to data/models_cache.json
+and refreshed once a day. No internet: the last saved list is shown,
+and if there has not been one yet, a short built-in one (FALLBACK).
+Providers of a specific model (who is cheaper, who has request caching) are requested when the selection window opens.
 """
 import json
 import os
@@ -14,23 +14,24 @@ import urllib.error
 import urllib.request
 
 import config
+from services.i18n import tr
 
 CACHE_FILE = config.DATA_DIR / "models_cache.json"
 API = config.BASE_URL.rstrip("/")
-LIST_TTL = 24 * 3600          # список моделей обновляется раз в сутки
-ENDPOINTS_TTL = 600           # провайдеры модели: раз в 10 минут
+LIST_TTL = 24 * 3600          # the model list is refreshed once a day
+ENDPOINTS_TTL = 600           # model providers: every 10 minutes
 ID_RE = re.compile(r"^[\w.\-:~]+/[\w.\-:~]+$")
 
 _lock = threading.Lock()
-_mem = None                   # {"updated": время, "models": [...], "source": "live" | "cache" | "offline"}
-_endpoints = {}               # id модели -> (время, список провайдеров)
+_mem = None                   # {"updated": time, "models": [...], "source": "live" | "cache" | "offline"}
+_endpoints = {}               # model id -> (time, list of providers)
 
 
 class ModelsError(Exception):
     pass
 
 
-# Если интернета нет и сохранённого списка тоже: этот минимум (цены на 2026-11-17, за 1 млн токенов, $).
+# If there is no internet and no saved list either: this minimum (prices as of 2026-11-17, per 1M tokens, $).
 FALLBACK = [
     {"id": "qwen/qwen3.8-flash", "name": "Qwen3.8 Flash", "vendor": "Qwen", "in": 0.15, "out": 0.47, "cache_read": 0.016, "cache_write": None, "ctx": 1000000, "vision": True},
     {"id": "qwen/qwen3.7-flash", "name": "Qwen3.7 Flash", "vendor": "Qwen", "in": 0.03, "out": 0.13, "cache_read": 0.006, "cache_write": 0.038, "ctx": 1000000, "vision": True},
@@ -41,36 +42,36 @@ FALLBACK = [
     {"id": "openai/gpt-5.4-mini", "name": "GPT-5.4 Mini", "vendor": "OpenAI", "in": 0.75, "out": 4.5, "cache_read": 0.075, "cache_write": None, "ctx": 400000, "vision": True},
 ]
 
-# Что рекомендуем и для чего. «for»: main (ответы клиентам), fast (служебная: язык, перевод),
-# vision (скриншоты), study (ассистент). Модели, которых сейчас нет у OpenRouter, из рекомендаций пропадают сами.
+# What we recommend and for what. "for": main (customer answers), fast (service: language, translation),
+# vision (screenshots), study (assistant). Models that OpenRouter does not currently have drop out of the recommendations by themselves.
 RECS = [
-    {"id": "qwen/qwen3.8-flash", "badges": ["Быстро", "Дёшево"], "for": ["main", "study", "vision"],
-     "note": "Лёгкая модель Qwen: хороший ответ в чат за несколько секунд при очень низкой цене."},
-    {"id": "anthropic/claude-haiku-5.5", "badges": ["Быстро", "Дёшево", "Кэш"], "for": ["main", "study", "vision", "fast"],
-     "note": "Лёгкая модель Claude: цена как у Qwen, обычно быстрее Sonnet. Кэш запроса даёт скидку до 90%."},
-    {"id": "deepseek/deepseek-v4-flash", "badges": ["Дёшево"], "for": ["main", "fast", "study"],
-     "note": "Одна из самых дешёвых. Читает только текст: скриншоты ей не отправляются."},
-    {"id": "qwen/qwen3.7-plus", "badges": ["Баланс"], "for": ["main", "study", "vision"],
-     "note": "Старшая модель Qwen: аккуратнее в сложных вопросах, дороже flash в 2 раза."},
-    {"id": "google/gemini-3.5-flash", "badges": ["Баланс"], "for": ["main", "vision"],
-     "note": "Быстрая модель Google с хорошим пониманием многих языков."},
-    {"id": "openai/gpt-5.4-mini", "badges": ["Баланс"], "for": ["main", "study"],
-     "note": "Компактная модель OpenAI: ровные ответы, кэш запроса включается сам."},
-    {"id": "anthropic/claude-sonnet-5.5", "badges": ["Качество"], "for": ["main", "study"],
-     "note": "Самые аккуратные ответы, но заметно медленнее (около 20 с). Включите стриминг: текст пойдёт сразу."},
-    {"id": "anthropic/claude-opus-5.5", "badges": ["Максимум"], "for": ["main"],
-     "note": "Самая сильная и самая дорогая. Для рядовых вопросов поддержки избыточна."},
-    {"id": "qwen/qwen3.7-flash", "badges": ["Быстро", "Дёшево"], "for": ["fast", "vision", "study"],
-     "note": "Самая дешёвая из проверенных: подходит для определения языка и перевода."},
-    {"id": "google/gemini-3.5-flash-lite", "badges": ["Быстро", "Дёшево"], "for": ["fast", "vision"],
-     "note": "Сверхлёгкая модель Google, понимает картинки."},
-    {"id": "openai/gpt-5.4-nano", "badges": ["Быстро", "Дёшево"], "for": ["fast"],
-     "note": "Самая маленькая модель OpenAI: для коротких служебных задач."},
+    {"id": "qwen/qwen3.8-flash", "badges": ["Fast", "Cheap"], "for": ["main", "study", "vision"],
+     "note": "Lightweight Qwen model: a good chat answer in a few seconds at a very low price."},
+    {"id": "anthropic/claude-haiku-5.5", "badges": ["Fast", "Cheap", "Cache"], "for": ["main", "study", "vision", "fast"],
+     "note": "Lightweight Claude model: priced like Qwen, usually faster than Sonnet. Request caching gives up to a 90% discount."},
+    {"id": "deepseek/deepseek-v4-flash", "badges": ["Cheap"], "for": ["main", "fast", "study"],
+     "note": "One of the cheapest. Reads text only: screenshots are not sent to it."},
+    {"id": "qwen/qwen3.7-plus", "badges": ["Balance"], "for": ["main", "study", "vision"],
+     "note": "Larger Qwen model: more careful on hard questions, twice the price of flash."},
+    {"id": "google/gemini-3.5-flash", "badges": ["Balance"], "for": ["main", "vision"],
+     "note": "Fast Google model with a good understanding of many languages."},
+    {"id": "openai/gpt-5.4-mini", "badges": ["Balance"], "for": ["main", "study"],
+     "note": "Compact OpenAI model: steady answers, request caching turns on by itself."},
+    {"id": "anthropic/claude-sonnet-5.5", "badges": ["Quality"], "for": ["main", "study"],
+     "note": "The most careful answers, but noticeably slower (about 20 s). Turn on streaming: the text appears right away."},
+    {"id": "anthropic/claude-opus-5.5", "badges": ["Maximum"], "for": ["main"],
+     "note": "The strongest and most expensive. Overkill for ordinary support questions."},
+    {"id": "qwen/qwen3.7-flash", "badges": ["Fast", "Cheap"], "for": ["fast", "vision", "study"],
+     "note": "The cheapest of the tested ones: good for language detection and translation."},
+    {"id": "google/gemini-3.5-flash-lite", "badges": ["Fast", "Cheap"], "for": ["fast", "vision"],
+     "note": "Ultra-light Google model, understands images."},
+    {"id": "openai/gpt-5.4-nano", "badges": ["Fast", "Cheap"], "for": ["fast"],
+     "note": "Smallest OpenAI model: for short service tasks."},
 ]
 
 
 def _per_million(value):
-    """Цена за токен (строка из API) -> доллары за 1 млн токенов."""
+    """Price per token (a string from the API) -> dollars per 1M tokens."""
     try:
         return round(float(value) * 1_000_000, 4)
     except (TypeError, ValueError):
@@ -83,17 +84,17 @@ def _get(url, timeout=15):
         with urllib.request.urlopen(req, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        raise ModelsError(f"OpenRouter ответил ошибкой {e.code}")
+        raise ModelsError(tr("OpenRouter returned error {code}", code=e.code))
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise ModelsError(f"Нет связи с OpenRouter: {e}")
+        raise ModelsError(tr("Cannot reach OpenRouter: {err}", err=e))
 
 
 def _trim(m):
-    """Из ответа API оставляется только нужное: компактный словарь с ценами за 1 млн токенов."""
+    """Keeps only what is needed from the API answer: a compact dict with prices per 1M tokens."""
     arch = m.get("architecture") or {}
     outs = arch.get("output_modalities") or []
     mid = m.get("id") or ""
-    # только текстовые модели: без генераторов картинок и аудио, без пакетных (:batch) и «плавающих» (~...) вариантов
+    # text models only: no image or audio generators, no batch (:batch) or "floating" (~...) variants
     if not mid or mid.startswith("~") or mid.endswith(":batch") or "text" not in outs or any(o != "text" for o in outs):
         return None
     pricing = m.get("pricing") or {}
@@ -127,11 +128,11 @@ def _write_file(data):
             json.dump(data, f, ensure_ascii=False)
         os.replace(tmp, CACHE_FILE)
     except OSError:
-        pass            # кэш списка не обязателен
+        pass            # the list cache is optional
 
 
 def load(force=False):
-    """Список моделей: {"models": [...], "updated": время, "source": "live" | "cache" | "offline"}."""
+    """Model list: {"models": [...], "updated": time, "source": "live" | "cache" | "offline"}."""
     global _mem
     with _lock:
         mem = _mem or _read_file()
@@ -140,7 +141,7 @@ def load(force=False):
             try:
                 rows = [t for t in (_trim(m) for m in _get(API + "/models")["data"]) if t]
                 if not rows:
-                    raise ModelsError("пустой список")
+                    raise ModelsError("empty list")
                 mem = {"updated": time.time(), "models": rows, "source": "live"}
                 _write_file(mem)
             except (ModelsError, KeyError, TypeError):
@@ -153,13 +154,15 @@ def load(force=False):
 
 
 def known(model_id):
-    """Модель из уже загруженного списка (без запросов в сеть) или None."""
+    """A model from the already loaded list (no network requests) or None."""
     mem = _mem or _read_file()
     return next((m for m in (mem or {}).get("models", []) if m["id"] == model_id), None)
 
 
 def recommended(models):
-    """Рекомендации для каждой задачи: {задача: [{id, name, badges, note, цены...}]}. Нет модели у OpenRouter: пропускается."""
+    """Recommendations per task: {task: [{id, name, badges, note, prices...}]}. A model missing at OpenRouter is skipped.
+
+    ``badges`` and ``note`` are translated for the current request; ``badge_keys`` keeps the English badge names."""
     by_id = {m["id"]: m for m in models}
     out = {}
     for rec in RECS:
@@ -169,8 +172,8 @@ def recommended(models):
         for purpose in rec["for"]:
             if purpose == "vision" and not m.get("vision"):
                 continue
-            out.setdefault(purpose, []).append({**m, "badges": rec["badges"], "note": rec["note"]})
-    if "fast" in out:                                   # для служебных задач важна цена: дешёвые первыми
+            out.setdefault(purpose, []).append({**m, "badges": [tr(b) for b in rec["badges"]], "badge_keys": list(rec["badges"]), "note": tr(rec["note"])})
+    if "fast" in out:                                   # price matters for service tasks: cheap ones first
         out["fast"].sort(key=lambda m: (m.get("in") or 0) + (m.get("out") or 0))
     return out
 
@@ -181,9 +184,9 @@ def overview(force=False):
 
 
 def providers(model_id):
-    """Провайдеры модели: у каждого цена, кэш запроса и доступность. Одинаковые провайдеры (регионы) сводятся в одну строку."""
+    """Model providers: each with price, request caching and availability. Identical providers (regions) are merged into one row."""
     if not ID_RE.match(model_id or ""):
-        raise ModelsError("Неверное название модели.")
+        raise ModelsError(tr("Invalid model name."))
     now = time.time()
     with _lock:
         hit = _endpoints.get(model_id)
@@ -226,7 +229,7 @@ def providers(model_id):
 
 
 def _speed(value):
-    """Скорость генерации, токенов в секунду (если OpenRouter её отдаёт)."""
+    """Generation speed, tokens per second (if OpenRouter provides it)."""
     if isinstance(value, dict):
         value = value.get("p50")
     try:

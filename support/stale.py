@@ -1,12 +1,12 @@
-"""Устаревшие ответы в кэше: после правки базы знаний или шаблонов находит сохранённые ответы, которые к изменённым
-статьям близки по смыслу и поэтому могли устареть.
+"""Stale answers in the cache: after the knowledge base or templates are edited, finds saved answers that are close in meaning
+to the changed articles and therefore may have become outdated.
 
-Как это работает и почему почти ничего не стоит:
-- запоминается «снимок» статей и шаблонов (по хэшу текста); новая или изменённая статья = изменение;
-- для каждого сохранённого вопроса считается близость к изменённым статьям по готовым векторам (поиск по смыслу их уже хранит);
-  в сеть уходят только векторы самих изменённых статей, это доли цента, а языковая модель не вызывается совсем;
-- глубокая проверка («сравнить ответ со статьёй») запускается только вашей кнопкой, по одному ответу, служебной моделью.
-Проверка запускается сама, когда вы сохраняете базу знаний, и при запуске сайта; если ничего не менялось, она ничего не делает.
+How it works and why it costs almost nothing:
+- a "snapshot" of articles and templates is remembered (by text hash); a new or changed article = a change;
+- for each saved question the closeness to the changed articles is computed from ready vectors (the semantic search already stores them);
+  only the vectors of the changed articles themselves go over the network, a fraction of a cent, and the language model is not called at all;
+- the deep check ("compare the answer with the article") runs only on your button, one answer at a time, with the service model.
+The check runs by itself when you save the knowledge base and when the site starts; if nothing changed, it does nothing.
 """
 import json
 import os
@@ -16,6 +16,8 @@ import time
 
 import config
 from services import events, llm_client
+from services.i18n import current_lang, tr
+from support.langutil import language_name
 from support import cache, kb_search, projects, prompt_builder
 
 FILE = config.DATA_DIR / "stale.json"
@@ -24,7 +26,7 @@ MAX_FLAGS = 60
 
 DEEP_RULES = """You compare a knowledge-base excerpt with a saved support reply.
 Does the reply contradict the excerpt, or miss an important point that the excerpt now states? Ignore wording and style.
-Answer with exactly one line: OK | CONFLICT|<reason in Russian, up to 20 words> | UNSURE|<reason in Russian, up to 20 words>"""
+Answer with exactly one line: OK | CONFLICT|<reason in {language}, up to 20 words> | UNSURE|<reason in {language}, up to 20 words>"""
 
 
 def _load():
@@ -48,11 +50,12 @@ def _save(data):
 
 def _head(text):
     line = text.strip().split("\n", 1)[0]
-    return re.sub(r"^(ЗАГОЛОВОК(?: \(всегда\))?:|#+)\s*", "", line).strip()[:110]
+    # also strips the older Russian heading spelling ("ЗАГОЛОВОК" / "(всегда)")
+    return re.sub(r"^((?:TITLE|ЗАГОЛОВОК)(?: \((?:always|всегда)\))?:|#+)\s*", "", line).strip()[:110]
 
 
 def _current():
-    """Все статьи базы знаний и шаблоны: {хэш: {title, group, text}}."""
+    """All knowledge-base articles and templates: {hash: {title, group, text}}."""
     out = {}
     for group, name in projects.GROUPS.items():
         for chunk in kb_search.split_kb(prompt_builder.read_text(prompt_builder.KB_DIR / name)):
@@ -60,12 +63,12 @@ def _current():
                 out[kb_search._key(chunk["text"])] = {"title": _head(chunk["text"]), "group": group, "text": chunk["text"]}
         for project in (n for n in projects.PROJECTS if projects.group_of(n) == group):
             for block in prompt_builder.script_blocks(group, project):
-                out.setdefault(kb_search._key(block), {"title": "Шаблон: " + _head(block).replace("Topic: ", ""), "group": group, "text": block})
+                out.setdefault(kb_search._key(block), {"title": tr("Template: ") + _head(block).replace("Topic: ", ""), "group": group, "text": block})
     return out
 
 
 def scan(rebaseline=False):
-    """Возвращает {"baseline", "changed", "flagged"}. Без изменений в статьях ничего не делает и в сеть не ходит."""
+    """Returns {"baseline", "changed", "flagged"}. Does nothing and makes no network calls if the articles did not change."""
     current = _current()
     with _lock:
         data = _load()
@@ -90,7 +93,7 @@ def scan(rebaseline=False):
             try:
                 matrix, _ = kb_search.cross_scores([e["question"] for e in ents], [v["text"] for _, v in chunks])
             except kb_search.SearchError:
-                failed.add(group)                          # поиск недоступен: снимок этой группы не обновляем, повторим позже
+                failed.add(group)                          # search unavailable: do not update the snapshot of this group, retry later
                 continue
             for i, e in enumerate(ents):
                 related = sorted(((matrix[i][j], chunks[j][0], chunks[j][1]["title"]) for j in range(len(chunks)) if matrix[i][j] >= threshold), reverse=True)[:3]
@@ -99,7 +102,7 @@ def scan(rebaseline=False):
     with _lock:
         data = _load()
         by_entry = {f["entry_id"]: f for f in data["flags"] if f["status"] == "open"}
-        confirmed = {}                                     # ответы, которые вы уже отметили «Актуален», по этим же статьям
+        confirmed = {}                                     # answers you have already marked "Still valid" for these same articles
         for f in data["flags"]:
             if f["status"] == "done":
                 confirmed.setdefault(f["entry_id"], set()).update(r["key"] for r in f.get("related", []))
@@ -122,12 +125,12 @@ def scan(rebaseline=False):
         data["scanned"] = now
         _save(data)
     if new:
-        events.push(f"Изменилась база знаний: сохранённых ответов, которые могли устареть: {new}", {"settings": "stale"}, "warn")
+        events.push(tr("The knowledge base changed: saved answers that may be outdated: {n}", n=new), {"settings": "stale"}, "warn")
     return {"baseline": False, "changed": len(changed), "flagged": new}
 
 
 def open_flags():
-    """Открытые отметки вместе с самими сохранёнными ответами (удалённые ответы отбрасываются)."""
+    """Open flags together with the saved answers themselves (deleted answers are dropped)."""
     entries = {e["id"]: e for e in cache.list_entries()}
     out = []
     with _lock:
@@ -150,7 +153,7 @@ def open_flags():
 
 
 def dismiss(flag_id):
-    """«Актуален»: закрывает отметку (и её двойников с тем же id из старых версий). True, если что-то закрылось."""
+    """Marks an answer as still valid: closes the flag (and its duplicates with the same id from older versions). True if something was closed."""
     with _lock:
         data = _load()
         hit = False
@@ -165,21 +168,21 @@ def dismiss(flag_id):
 
 
 def deep_check(flag_id):
-    """Сравнивает сохранённый ответ с самой близкой изменённой статьёй. Возвращает ({"verdict", "reason"}, токены)."""
+    """Compares the saved answer with the closest changed article. Returns ({"verdict", "reason"}, tokens)."""
     with _lock:
         data = _load()
         flag = next((f for f in data["flags"] if f["id"] == flag_id and f["status"] == "open"), None) or next((f for f in data["flags"] if f["id"] == flag_id), None)
     if not flag:
-        raise ValueError("Такой отметки нет.")
+        raise ValueError(tr("No such flag."))
     entry = next((e for e in cache.list_entries() if e["id"] == flag["entry_id"]), None)
     if not entry:
-        raise ValueError("Сохранённого ответа уже нет.")
+        raise ValueError(tr("The saved answer no longer exists."))
     current = _current()
     chunk = current.get(flag["related"][0]["key"])
     if not chunk:
-        raise ValueError("Статья снова изменилась. Нажмите «Проверить сейчас».")
+        raise ValueError(tr("The article changed again. Press \"Check now\"."))
     text, tokens = llm_client.ask(
-        [{"role": "system", "content": DEEP_RULES},
+        [{"role": "system", "content": DEEP_RULES.replace("{language}", language_name())},
          {"role": "user", "content": f"Knowledge-base excerpt:\n{chunk['text'][:3500]}\n\nSaved reply:\n{entry['answer'][:1800]}"}],
         max_tokens=70, temperature=0, fast=True)
     line = text.strip().split("\n")[0]

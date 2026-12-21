@@ -1,1 +1,1 @@
-"""Telegram-бот: тот же интерфейс в Telegram. Работает через маршруты app.py."""
+"""Telegram bot: the same interface inside Telegram. Works through the app.py routes."""

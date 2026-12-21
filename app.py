@@ -1,4 +1,4 @@
-"""Локальный помощник оператора поддержки. Запуск: python app.py"""
+"""Local support operator assistant. Run: python app.py"""
 import json
 import os
 import re
@@ -13,30 +13,31 @@ from concurrent.futures import ThreadPoolExecutor
 from werkzeug.exceptions import HTTPException
 from flask import Flask, Response, jsonify, render_template, request, send_file, stream_with_context
 
-import config                                                        # настройки (корень проекта)
-from bot import telegram_bot                                         # Telegram-бот
-from services import updater, backup, balance, events, history, jobs, llm_client, models, openrouter_stats, settings, usage   # модель, токены, настройки, копии, баланс
-from study import assistant                                                       # раздел «Ассистент»
+import config                                                        # settings (project root)
+from bot import telegram_bot                                         # Telegram bot
+from services import updater, backup, balance, events, history, jobs, llm_client, models, openrouter_stats, settings, usage   # model, tokens, settings, backups, balance
+from study import assistant                                                       # the "Assistant" section
 from services import attribution
-from support import cache, chat_log, kb_search, chat_meta, checks, edits, feedback, projects, prompt_builder, report, rewrite, stale, textsub, ticket, topic   # ответы клиентам
+from services.i18n import tr
+from support import cache, chat_log, kb_search, chat_meta, checks, edits, feedback, projects, prompt_builder, report, rewrite, stale, textsub, ticket, topic   # customer answers
 
-updater.apply_seed()   # первая настройка обновлений из файла data/update_seed.json (если он есть)
-settings.load()   # настройки из интерфейса поверх config.py
+updater.apply_seed()   # first update set-up from data/update_seed.json (if it exists)
+settings.load()   # settings from the UI on top of config.py
 app = Flask(__name__)
 try:
-    import argon2, cryptography, pyotp, segno                           # noqa: F401  библиотеки входа
-    from auth import web as auth_web                                    # вход: пароль + 2FA, сессии, права (см. auth/)
+    import argon2, cryptography, pyotp, segno                           # noqa: F401  sign-in libraries
+    from auth import web as auth_web                                    # sign-in: password + 2FA, sessions, permissions (see auth/)
 except ImportError as _missing:
     if os.environ.get("AICHAT_HEALED"):
-        raise SystemExit(f"Не хватает частей программы ({_missing}). Установите библиотеки: python -m pip install -r requirements.txt")
-    # Версию поставил старый установщик: он не знал папок auth/ и static/ и не ставил библиотеки.
-    # Новый установщик уже на диске: дотягиваем тот же выпуск и библиотеки, затем перезапуск.
-    print(f"Не хватает частей новой версии ({_missing}). Докачиваю их из репозитория…", flush=True)
+        raise SystemExit(f"Parts of the program are missing ({_missing}). Install the libraries: python -m pip install -r requirements.txt")
+    # The version was installed by the old installer: it did not know the auth/ and static/ folders and did not install libraries.
+    # The new installer is already on disk: we fetch the same release and the libraries, then restart.
+    print(f"Parts of the new version are missing ({_missing}). Downloading them from the repository...", flush=True)
     _plan = updater.inspect_remote()
     if _plan.get("files"):
         updater.apply(_plan.get("token"))
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", os.path.join(os.path.dirname(os.path.abspath(__file__)), "requirements.txt")], check=False)
-    print("Готово, перезапускаю сайт…", flush=True)
+    print("Done, restarting the site...", flush=True)
     os.environ["AICHAT_HEALED"] = "1"
     os.execv(sys.executable, [sys.executable] + sys.argv)
 auth_web.install(app)
@@ -44,14 +45,14 @@ auth_web.install(app)
 
 @app.before_request
 def _projects_fresh():
-    projects.refresh()                     # projects.json поправили вручную: новые проекты видны без перезапуска
+    projects.refresh()                     # projects.json was edited by hand: new projects are visible without a restart
 
 app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
 MAX_IMAGES = 4
 
 
 def clean_images(raw):
-    """Только data:image/..., не больше MAX_IMAGES штук и ~8 МБ каждая."""
+    """Only data:image/..., at most MAX_IMAGES of them and ~8 MB each."""
     out = []
     for item in (raw if isinstance(raw, list) else [])[:MAX_IMAGES]:
         if isinstance(item, str) and item.startswith("data:image/") and len(item) < 8_000_000:
@@ -59,7 +60,7 @@ def clean_images(raw):
     return out
 
 MODES = ("chat", "email")
-_BG = ThreadPoolExecutor(max_workers=6, thread_name_prefix="bg")     # короткие фоновые запросы (тема обращения и т.п.)
+_BG = ThreadPoolExecutor(max_workers=6, thread_name_prefix="bg")     # short background requests (ticket topic etc.)
 
 
 
@@ -73,26 +74,26 @@ def _reply_id(reply):
 
 
 def _log(mode, data, project, question, answer, source, images=0, stats=None, topic_name="", tone="", summary=""):
-    """Запись в локальную историю окна. Только если интерфейс прислал номер окна (chat).
-    stats: токены и время ответа, показываются в истории. Ошибка истории никогда не ломает сам ответ."""
+    """Writes to the local window history. Only if the UI sent a window number (chat).
+    stats: tokens and answer time, shown in the history. A history error never breaks the answer itself."""
     if not data.get("chat"):
         return None
     try:
         reply = data.get("reply_to")
         chat_id, entry_id = chat_log.add(mode, data["chat"], project,
-                                         question or ("(скриншот без текста)" if images else ""),
+                                         question or (tr("(screenshot without text)") if images else ""),
                                          answer, source, images, topic_name, tone,
                                          reply=str(reply.get("answer") or "").strip() if isinstance(reply, dict) else "",
                                          reply_id=_reply_id(reply), summary=summary)
         if stats:
             chat_meta.set_stats(entry_id, stats)
-        # «Спросить модель» после ответа из кэша: прежняя запись заменена новой, её в окне больше нет
+        # "Ask the model" after an answer from the cache: the previous entry is replaced by the new one, it is no longer in the window
         old = data.get("replace_entry")
         if isinstance(old, str) and old and len(old) <= 64:
             chat_meta.hide(old)
         return {"mode": mode, "chat": chat_id, "entry": entry_id}
     except Exception as e:
-        app.logger.warning("История не записана: %s", e)
+        app.logger.warning("History not saved: %s", e)
         return None
 
 
@@ -100,15 +101,15 @@ def _log(mode, data, project, question, answer, source, images=0, stats=None, to
 def index():
     a = auth_web.current()
     from services import version as _v
-    if not attribution.ok():                                            # подпись автора обязательна (LICENSE, раздел 2)
-        return attribution.PAGE, 503
+    if not attribution.ok():                                            # the author attribution is mandatory (LICENSE, section 2)
+        return attribution.page(), 503
     return render_template("index.html", csrf=a["csrf"], me=a["username"], role=a["role"], ver=auth_web.static_ver(getattr(_v, "VERSION", "1")),
                            author=attribution.LABEL, author_url=attribution.URL)
 
 
 @app.get("/api/status")
 def api_status():
-    """Всё, что нужно интерфейсу при загрузке."""
+    """Everything the UI needs on load."""
     return jsonify({
         "projects": [{"name": n, "group": projects.group_of(n)} for n in projects.PROJECTS],
         "groups": list(projects.GROUPS),
@@ -120,17 +121,17 @@ def api_status():
 
 
 def _topic_result(future):
-    """Тема и тон из фонового запроса: ({"topic", "tone"}, токены). Не успели или ошибка: пусто, ответ из-за этого не ждёт и не падает."""
+    """Topic and tone from the background request: ({"topic", "tone"}, tokens). Not in time or an error: empty, the answer neither waits nor fails because of it."""
     if future is None:
         return {"topic": "", "tone": ""}, None
     try:
-        return future.result(timeout=4)      # тема не важна настолько, чтобы держать готовый ответ дольше
+        return future.result(timeout=4)      # the topic is not important enough to hold a ready answer any longer
     except Exception:
         return {"topic": "", "tone": ""}, None
 
 
 def _spend(tokens, model):
-    """Расход служебного запроса идёт в общий счётчик и в график."""
+    """The spending of a service request goes into the shared counter and the chart."""
     before = usage.summary()["cost_usd"]
     total = usage.add(**tokens)
     history.add(tokens, total["cost_usd"] - before, model)
@@ -138,24 +139,24 @@ def _spend(tokens, model):
 
 
 class ApiError(Exception):
-    """Ошибка с текстом для оператора и кодом ответа."""
+    """An error with text for the operator and a response code."""
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
 
 
 def _model_stream(messages, mode, session, stream, clock=None, web=False, think=False):
-    """Один запрос к основной модели. Генератор: отдаёт ("delta", текст), в конце возвращает (текст, токены).
+    """One request to the main model. A generator: yields ("delta", text), at the end returns (text, tokens).
 
-    Первые символы придерживаются, пока не станет ясно, что модель не ответила «НЕ_ЗНАЮ»: такой ответ оператору
-    не показывается, вместо него запрос повторяется со всей базой знаний."""
+    The first characters are held back until it is clear that the model did not answer UNKNOWN_MARK: such an answer
+    is not shown to the operator, the request is repeated with the whole knowledge base instead."""
     clock = clock if clock is not None else {}
     clock.setdefault("start", time.perf_counter())
-    mark, held, state = config.UNKNOWN_MARK, "", None      # state: None = ещё неясно, True = «НЕ_ЗНАЮ», False = обычный ответ
+    mark, held, state = config.UNKNOWN_MARK, "", None      # state: None = not clear yet, True = UNKNOWN_MARK, False = a normal answer
     end = None
-    model = (getattr(config, "THINK_MODEL", "") or None) if think else None      # «Размышление»: можно отдать ответ более сильной модели
+    model = (getattr(config, "THINK_MODEL", "") or None) if think else None      # "Thinking": the answer can be given to a stronger model
     for ev in llm_client.ask_stream(messages, model=model, max_tokens=prompt_builder.answer_tokens(mode), session=session, stream=stream, web=web, think=think):
-        if ev[0] == "reset":                                   # ответ начала писать запасная модель
+        if ev[0] == "reset":                                   # the fallback model started writing the answer
             held, state = "", None
             yield ("reset",)
         elif ev[0] == "end":
@@ -172,7 +173,7 @@ def _model_stream(messages, mode, session, stream, clock=None, web=False, think=
                     clock.setdefault("first", time.perf_counter())
                     yield ("delta", held)
     if state is None and end and not end[1].lstrip().startswith(mark):
-        yield ("delta", end[1])                                # очень короткий ответ целиком
+        yield ("delta", end[1])                                # a very short answer, as a whole
     return end[1], end[2], end[3]
 
 
@@ -180,33 +181,33 @@ _SHOT_WORDS = re.compile(r"screenshot|скриншот|скрин|captura|captur
 
 
 def _answer_events(data, stream=True):
-    """Ответ на вопрос клиента как поток событий (так ответ можно показывать по мере написания):
-    ("delta", текст) пока модель пишет, ("reset",) если ответ пришлось начать заново, ("result", словарь) в конце.
-    Любая ошибка: ApiError."""
+    """The answer to a client question as a stream of events (so the answer can be shown as it is written):
+    ("delta", text) while the model writes, ("reset",) if the answer had to start over, ("result", dict) at the end.
+    Any error: ApiError."""
     t0 = time.perf_counter()
     mode = data.get("mode")
     project = data.get("project")
     question = (data.get("question") or "").strip()
-    raw_question = question   # как набрал оператор, для истории
-    # Оператор дописывает русский комментарий после сообщения клиента: это указание модели, а не язык и не текст клиента
+    raw_question = question   # as typed by the operator, for the history
+    # The operator appends a comment (often in Russian) after the client's message: it is an instruction for the model, not the client's language or text
     question, note = prompt_builder.split_operator_note(question)
     images = clean_images(data.get("images"))
-    web = bool(data.get("web"))              # галочка «Поиск в интернете»
-    think = bool(data.get("think"))          # кнопка «Размышление»
+    web = bool(data.get("web"))              # the "Web search" checkbox
+    think = bool(data.get("think"))          # the "Thinking" button
     if not question and not images:
-        raise ApiError("Вставьте вопрос клиента.")
+        raise ApiError(tr("Paste the client's question."))
     if not question:
         question = "The client sent a screenshot without text."
     if mode not in MODES:
-        raise ApiError("Неизвестный режим.")
+        raise ApiError(tr("Unknown mode."))
     if project not in projects.PROJECTS:
-        raise ApiError("Неизвестный проект. Проверьте support/projects.py.")
+        raise ApiError(tr("Unknown project. Check support/projects.py."))
     group = projects.group_of(project)
-    # Тема обращения (служебная модель) считается параллельно со всем остальным; со скриншотом она ждёт его пересказа
+    # The ticket topic (service model) is computed in parallel with everything else; with a screenshot it waits for its description
 
-    # Цитата открывает свою ветку. Последние ответы окна нужны только для обычной отправки.
+    # A quote opens its own branch. The latest window answers are needed only for a regular send.
     history_pairs, skip_titles = [], set()
-    parent_summary = ""          # сохранённое резюме ветки до выбранного ответа (накопительное, см. chat_log.branch_summary)
+    parent_summary = ""          # stored branch summary up to the selected answer (cumulative, see chat_log.branch_summary)
     raw_reply = data.get("reply_to")
     entry_id = _reply_id(raw_reply)
     explicit_reply = isinstance(raw_reply, dict) and bool(entry_id or str(raw_reply.get("answer") or "").strip())
@@ -237,9 +238,9 @@ def _answer_events(data, stream=True):
             if source_ids and getattr(config, "REPEAT_GUARD", True):
                 skip_titles = chat_meta.used_sources(source_ids)
         except Exception as e:
-            app.logger.warning("Контекст диалога не прочитан: %s", e)
+            app.logger.warning("Dialogue context not read: %s", e)
 
-    # Тема и тон: очень короткое сообщение («Bacot lu», «да», «почему?») оценивается вместе с предыдущим вопросом клиента
+    # Topic and tone: a very short message ("Bacot lu", "yes", "why?") is assessed together with the client's previous question
     topic_text = question
     if len(question) < 40 and (history_pairs or reply_to):
         before = reply_to["question"] if reply_to and reply_to["question"] else (history_pairs[-1][0] if history_pairs else "")
@@ -247,13 +248,13 @@ def _answer_events(data, stream=True):
             topic_text = before[:600] + "\n\nClient's latest message: " + question
     f_topic = _BG.submit(topic.detect_full, topic_text, "") if not images else None
 
-    # 1. Сначала кэш подтверждённых ответов.
-    if not data.get("skip_cache") and not images and not note and not history_pairs and not reply_to and not web:   # с комментарием оператора кэш не используется
+    # 1. First the cache of approved answers.
+    if not data.get("skip_cache") and not images and not note and not history_pairs and not reply_to and not web:   # the cache is not used when there is an operator comment
         hit = cache.find_similar(question, group, mode)
-        # Другой сторонний сервис в вопросе: ответ из кэша не подходит, идём в модель.
+        # A different third-party service in the question: the cached answer does not fit, go to the model.
         if hit and textsub.services_in(question) != textsub.services_in(hit[0]["question"]):
             hit = None
-        if hit and _SHOT_WORDS.search(hit[0]["answer"]):        # ответ из кэша благодарит за скриншот, а его нет
+        if hit and _SHOT_WORDS.search(hit[0]["answer"]):        # the cached answer thanks for a screenshot but there is none
             hit = None
         if hit:
             entry, score = hit
@@ -281,23 +282,22 @@ def _answer_events(data, stream=True):
             })
             return
 
-    # 2. В кэше нет: запрос к модели.
+    # 2. Not in the cache: a request to the model.
     if usage.summary()["limit_reached"]:
-        raise ApiError("Достигнут лимит токенов (TOKEN_LIMIT в config.py). "
-                       "Запросы к модели остановлены, кэш продолжает работать.", 429)
-    client_text = question                  # язык определяем по тексту клиента, а не по описанию скриншота
+        raise ApiError(tr("Token limit reached (TOKEN_LIMIT in config.py). Model requests are stopped, the cache keeps working."), 429)
+    client_text = question                  # the language is detected from the client's text, not from the screenshot description
     prev = (reply_to["question"], reply_to["answer"]) if reply_to else (history_pairs[-1] if history_pairs else ("", ""))
     lang_src = (prev[0] + "\n" + client_text) if prev[0] else client_text
     shots, shot_tokens = "", None
-    ctx, extra_tokens, f_web = {"web": web, "images": images or None}, [], None   # картинки видит сама основная модель, а не только пересказ    # цель клиента и найденное в интернете: в каждую сборку запроса
-    # Три независимых дела идут одновременно: определение языка (иногда это запрос к служебной модели),
-    # чтение скриншота и поиск по базе знаний (запрос эмбеддингов). Раньше они шли друг за другом.
+    ctx, extra_tokens, f_web = {"web": web, "images": images or None}, [], None   # the main model sees the images itself, not just a description    # the client's goal and what was found on the web: into every prompt assembly
+    # Three independent jobs run at the same time: language detection (sometimes a service model request),
+    # reading the screenshot and the knowledge base search (an embeddings request). They used to run one after another.
     def _timed(fn, *args):
         t = time.perf_counter()
         out = fn(*args)
         return out, round(time.perf_counter() - t, 1)
     non_latin = sum(ch.isalpha() and ord(ch) > 0x24F for ch in client_text) > 0.3 * max(1, sum(ch.isalpha() for ch in client_text))
-    # Цель и тип сообщения (служебная модель, параллельно с языком): в чате всегда, тип решает, как начинать ответ
+    # Goal and message type (service model, in parallel with the language): always in chat, the type decides how to open the answer
     need_goal = mode in ("chat", "email") or (reply_to and len(client_text) < 120) or (history_pairs and len(client_text) < 60) or web or non_latin
     with ThreadPoolExecutor(max_workers=4) as pool:
         f_lang = pool.submit(_timed, prompt_builder.detect_language, lang_src)
@@ -311,9 +311,9 @@ def _answer_events(data, stream=True):
             except llm_client.LLMError as e:
                 raise ApiError(str(e), 502)
             f_topic = _BG.submit(topic.detect_full, client_text, shots)
-            question = f"{question}\n\nScreenshot content (rough transcription by a helper model, for search only; the image itself is attached, rely on the image):\n{shots}"   # поиск идёт и по тексту скриншота
-        # Цель клиента (служебная модель): короткий ответ на наше сообщение («iPhone») или поиск в интернете.
-        # По цели («как разрешить уведомления на iPhone») подбираются статьи и сохранённые ответы, по ней же идёт поиск в сети.
+            question = f"{question}\n\nScreenshot content (rough transcription by a helper model, for search only; the image itself is attached, rely on the image):\n{shots}"   # the search covers the screenshot text too
+        # Client goal (service model): a short reply to our message ("iPhone") or a web search.
+        # The goal ("how to allow notifications on iPhone") is used to pick articles and saved answers, and for the web search as well.
         web_query = ""
         if f_goal is not None:
             try:
@@ -323,7 +323,7 @@ def _answer_events(data, stream=True):
                 ctx["branch_summary"] = branch_summary
                 extra_tokens.append(goal_tokens)
             except Exception as e:
-                app.logger.warning("Цель клиента не определена: %s", e)
+                app.logger.warning("Client goal not determined: %s", e)
             if web:
                 f_web = pool.submit(llm_client.web_facts, ctx.get("goal") or question, web_query or ctx.get("goal") or question)
         search_text = prompt_builder.search_query(question, history_pairs, reply_to=reply_to, goal=ctx.get("goal", ""))
@@ -336,21 +336,21 @@ def _answer_events(data, stream=True):
                 ctx["web_facts"] = facts
                 extra_tokens.append(web_tokens)
             except Exception as e:
-                app.logger.warning("Поиск в интернете не удался: %s", e)
+                app.logger.warning("Web search failed: %s", e)
     messages, search, used = prompt_builder.build_messages(mode, group, project, question, language=lang, note=note,
                                                            history=history_pairs, ranked=ranked or False, reply_to=reply_to, skip_titles=skip_titles, **ctx)
     sources = (messages[0].get("meta") or {}).get("sources", [])
-    prompt_parts = (messages[0].get("meta") or {}).get("parts", [])      # откуда взят ответ: статьи, шаблоны, сохранённые ответы
+    prompt_parts = (messages[0].get("meta") or {}).get("parts", [])      # where the answer came from: articles, templates, saved answers
     used_model = config.MODEL
-    session = f"support-{group}-{mode}"      # запросы одного вида идут к одному провайдеру: кэш запроса не пропадает
+    session = f"support-{group}-{mode}"      # requests of one kind go to one provider: the request cache is not lost
     clock = {}
-    t_prep = time.perf_counter() - t0                  # всё до запроса к модели: язык, скриншот, поиск по базе
+    t_prep = time.perf_counter() - t0                  # everything before the model request: language, screenshot, knowledge base search
     try:
         answer, tokens, used_model = yield from _model_stream(messages, mode, session, stream, clock, think=think)
-        for extra in extra_tokens:                     # служебные запросы (цель клиента, поиск в интернете) входят в цену ответа
+        for extra in extra_tokens:                     # service requests (client goal, web search) are part of the answer cost
             tokens = {k: tokens[k] + (extra or {}).get(k, 0) for k in tokens}
-        # Поиск мог не найти нужную статью. Тогда один раз спрашиваем с втрое большей подборкой статей (без отсечки по близости).
-        # Раньше в этом случае уходила вся база целиком: около 34 тысяч токенов и +5-8 секунд, а ответ от каши статей лучше не становился.
+        # The search may have missed the needed article. Then we ask once with a three times larger selection of articles (no closeness cut-off).
+        # Previously the whole base went in this case: about 34 thousand tokens and +5-8 seconds, and the answer did not get better from a heap of articles.
         if search and config.KB_FULL_RETRY and config.UNKNOWN_MARK in answer:
             yield ("reset",)
             messages, _, used = prompt_builder.build_messages(mode, group, project, question, language=lang, note=note,
@@ -359,7 +359,7 @@ def _answer_events(data, stream=True):
             prompt_parts = (messages[0].get("meta") or {}).get("parts", [])
             answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think)
             tokens = {name: tokens[name] + again[name] for name in tokens}
-        # клиент пишет дальше, а ответ повторяет прежние советы другими словами: один раз просим написать новый, по текущему сообщению
+        # the client keeps writing and the answer repeats the earlier advice in other words: we ask once for a new one, based on the current message
         if (history_pairs or reply_to) and config.UNKNOWN_MARK not in answer and getattr(config, "REPEAT_GUARD", True):
             prior = [a for _, a in history_pairs[-4:]] + ([reply_to["answer"]] if reply_to else [])
             if checks.repeat_share(answer, prior) >= 0.25:
@@ -369,33 +369,33 @@ def _answer_events(data, stream=True):
                                                                   history=history_pairs, ranked=ranked or False, reply_to=reply_to, avoid=avoid, skip_titles=skip_titles, **ctx)
                 answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think)
                 tokens = {name: tokens[name] + again[name] for name in tokens}
-        # Страж: основная модель проверяет ответ и только отмечает замечания оператору. Показанный ответ не переписывается: переписывание портило хорошие ответы.
+        # Guard: the main model checks the answer and only flags remarks for the operator. The shown answer is not rewritten: rewriting spoiled good answers.
         verdict = []
         if mode in ("chat", "email") and getattr(config, "VERIFY_ANSWERS", True) and config.UNKNOWN_MARK not in answer:
             try:
                 sys_msg = messages[0]
                 kb_part = sys_msg["content"][sys_msg.get("cache_split", 0):] if isinstance(sys_msg.get("content"), str) else ""
-                guide = prompt_builder.app_guide(group)                 # гайд стоит в постоянной части, стражу его надо дать отдельно
+                guide = prompt_builder.app_guide(group)                 # the guide is in the constant part, the guard has to be given it separately
                 if guide:
                     kb_part = "APP GUIDE (verified in the app):\n" + guide + "\n\n" + kb_part
                 limits = prompt_builder.for_group(prompt_builder.read_text(prompt_builder.RULES_DIR / "limits.md"), group)
                 mode_rules = prompt_builder.for_group(prompt_builder.read_text(prompt_builder.RULES_DIR / f"{mode}.md"), group)
                 if mode_rules:
                     kb_part = "RESPONSE RULES (operator rules for this reply: contacts, links, phrasing; supported):\n" + mode_rules + "\n\n" + kb_part
-                if limits:                                              # ограничения и шаблоны оператора тоже в постоянной части: без них страж называет шаблон выдумкой
+                if limits:                                              # the operator's restrictions and templates are also in the constant part: without them the guard calls a template an invention
                     kb_part = "RESTRICTIONS (operator-approved rules and ready templates; their wording, links, timeframes and steps are SUPPORTED, never report them):\n" + limits + "\n\n" + kb_part
                 verdict, v_tokens = llm_client.verify_answer(
                     answer, client_text, note, kb_part, prompt_builder.learned_rules(group, mode), ctx.get("kind", ""), bool(images), lang,
                     template=prompt_builder.read_text(prompt_builder.RULES_DIR / f"email_{group}.md") if mode == "email" else "")
                 tokens = {k: tokens[k] + v_tokens[k] for k in tokens}
             except llm_client.LLMError as e:
-                app.logger.warning("Проверка ответа не удалась: %s", e)
-        # длина чата вне диапазона оператора: один раз просим переписать (модели часто пишут длиннее, чем просили)
-        fit = ""            # что сделала подгонка длины: "" не нужна, rewritten, rejected (переписанное не подошло), error
+                app.logger.warning("Answer check failed: %s", e)
+        # the chat length is outside the operator's range: we ask for one rewrite (models often write longer than asked)
+        fit = ""            # what the length fitting did: "" not needed, rewritten, rejected (the rewrite did not fit), error
         if mode == "chat" and getattr(config, "LENGTH_REWRITE", True) and config.UNKNOWN_MARK not in answer:
             low, high = checks.chat_range()
             size = len(answer.strip())
-            if size > high or size < low:      # любой выход за диапазон оператора: до двух попыток переписать, потом жёсткая обрезка
+            if size > high or size < low:      # any deviation from the operator's range: up to two rewrite attempts, then a hard trim
                 for attempt in range(2):
                     size = len(answer.strip())
                     if low <= size <= high:
@@ -415,36 +415,36 @@ def _answer_events(data, stream=True):
                         new = fixed_text.strip()
                         keeps_layout = new.count("\n") >= min(answer.count("\n"), 2) and new.count("\n\n") >= min(answer.count("\n\n"), 1)
                         if new and keeps_layout and abs(len(new) - (low + high) / 2) < abs(size - (low + high) / 2):
-                            answer = new          # берём, если ближе к диапазону, чем было
+                            answer = new          # we take it if it is closer to the range than before
                             fit = "rewritten"
                         else:
                             fit = "rejected_layout" if new else "rejected_size"
                     except llm_client.LLMError:
                         fit = "error"
                         break
-                if len(answer.strip()) > high:     # модель не уложилась: убираем хвост по абзацам, затем по предложениям
+                if len(answer.strip()) > high:     # the model did not fit: we cut the tail by paragraphs, then by sentences
                     answer = checks.trim_to(answer, high)
                     fit = "trimmed"
-        # страховка: клиент писал не по-английски, а ответ получился английским: переводим
+        # safeguard: the client did not write in English but the answer came out in English: we translate
         answer, fix_tokens = prompt_builder.ensure_language(answer, lang)
-        answer = checks.strip_meta(answer)                       # без фраз вроде «The operator's note doesn't give…»
-        answer = textsub.fix_platform(answer, project)          # сервис только выбранного приложения
+        answer = checks.strip_meta(answer)                       # without phrases like "The operator's note doesn't give..."
+        answer = textsub.fix_platform(answer, project)          # only the selected app's service
         if mode == "email" and config.UNKNOWN_MARK not in answer:
             answer = checks.strip_hedge(answer)                          # without "I don't have a verified..." in email
-            answer = checks.strip_handoff(answer)                        # без «передали разработчикам»
-            answer, tpl_tokens = prompt_builder.ensure_email_template(answer, project, group, lang, question)   # письмо по шаблону: приветствие, вводная, ссылка, завершение
+            answer = checks.strip_handoff(answer)                        # without "we passed it to the developers"
+            answer, tpl_tokens = prompt_builder.ensure_email_template(answer, project, group, lang, question)   # the email follows the template: greeting, introduction, link, closing
             if tpl_tokens:
                 fix_tokens = {k: (fix_tokens or {}).get(k, 0) + tpl_tokens.get(k, 0) for k in tpl_tokens}
-            answer = checks.clean_email(answer, project, group)      # строго по шаблону: без подписи, с названием приложения
-            answer = checks.localize_email(answer, lang)                # приветствие и имя Alex на языке клиента
+            answer = checks.clean_email(answer, project, group)      # strictly by the template: no signature, with the app name
+            answer = checks.localize_email(answer, lang)                # the greeting and the name Alex in the client's language
         elif mode == "chat":
-            answer = checks.clean_app_names(answer, project, group)    # в чате называется выбранное приложение, а не другое
-            answer = checks.strip_dev_site(answer, question)             # pebblelabs.example только по просьбе клиента
-            answer = checks.strip_tail_question(answer)                  # без дежурного «Which option suits you better?» в конце
-            answer = checks.strip_hedge(answer)                          # без «не могу подтвердить по источникам»
-            answer = checks.strip_handoff(answer)                        # без «передали разработчикам»
-            answer = checks.strip_greeting(answer)                       # без «Hi there.» в начале: оператор уже поздоровался
-        # окно чата чат-виджет принимает не больше 1000 знаков: только в этом случае ответ сокращается (все пункты и ссылки остаются)
+            answer = checks.clean_app_names(answer, project, group)    # the chat names the selected app, not another one
+            answer = checks.strip_dev_site(answer, question)             # pebblelabs.example only when the client asks
+            answer = checks.strip_tail_question(answer)                  # without the stock "Which option suits you better?" at the end
+            answer = checks.strip_hedge(answer)                          # without "I cannot confirm from the sources"
+            answer = checks.strip_handoff(answer)                        # without "we passed it to the developers"
+            answer = checks.strip_greeting(answer)                       # without "Hi there." at the start: the operator has already greeted
+        # the chat widget window accepts at most 1000 characters: only in this case is the answer shortened (all points and links stay)
         CHAT_HARD_LIMIT = 1000
         if mode == "chat" and len(answer) > CHAT_HARD_LIMIT and config.UNKNOWN_MARK not in answer:
             for target in (900, 750, 650):
@@ -461,7 +461,7 @@ def _answer_events(data, stream=True):
                     answer = short.strip()
                 if len(answer) <= CHAT_HARD_LIMIT:
                     break
-            answer = checks.fit_points(answer, CHAT_HARD_LIMIT)      # страховка: пункты и ссылки остаются
+            answer = checks.fit_points(answer, CHAT_HARD_LIMIT)      # safeguard: points and links stay
         if fix_tokens:
             tokens = {k: tokens[k] + fix_tokens[k] for k in tokens}
     except llm_client.LLMError as e:
@@ -470,26 +470,26 @@ def _answer_events(data, stream=True):
         tokens = {k: tokens[k] + shot_tokens[k] for k in tokens}
     if lang_tokens:
         tokens = {k: tokens[k] + lang_tokens[k] for k in tokens}
-    info, topic_tokens = _topic_result(f_topic)                 # к этому времени служебная модель уже ответила
+    info, topic_tokens = _topic_result(f_topic)                 # by this time the service model has already answered
     topic_name = info["topic"]
     if topic_tokens:
         tokens = {k: tokens[k] + topic_tokens[k] for k in tokens}
-    if search:   # расход на сам поиск (эмбеддинги) тоже идёт в счётчик
+    if search:   # the cost of the search itself (embeddings) also goes into the counter
         tokens["prompt_tokens"] += search["prompt_tokens"]
         tokens["cost"] += search["cost"]
 
     before = usage.summary()["cost_usd"]
     total = usage.add(**tokens)
-    history.add(tokens, total["cost_usd"] - before, config.MODEL)   # история для графика затрат
+    history.add(tokens, total["cost_usd"] - before, config.MODEL)   # history for the cost chart
     seconds = round(time.perf_counter() - t0, 1)
     t_end = clock.get("end", time.perf_counter())
     timing = {"prep": round(t_prep, 1), "lang": t_lang, "search": t_search,
-              "first": round(clock["first"] - clock["start"], 1) if "first" in clock else None,      # сколько модель думала до первого слова
+              "first": round(clock["first"] - clock["start"], 1) if "first" in clock else None,      # how long the model thought before the first word
               "model": round(t_end - clock["start"], 1) if "start" in clock else None,
-              "after": round(time.perf_counter() - t0 - (t_end - t0), 1)}                           # длина, язык, тема после ответа модели
+              "after": round(time.perf_counter() - t0 - (t_end - t0), 1)}                           # length, language, topic after the model's answer
 
     if note and config.UNKNOWN_MARK not in answer and getattr(config, "LEARN_FROM_NOTES", True) and not data.get("_test"):
-        _BG.submit(feedback.learn_from_note, project, client_text, note, answer)    # общий факт из приписки становится правилом
+        _BG.submit(feedback.learn_from_note, project, client_text, note, answer)    # a general fact from the note becomes a rule
     yield ("result", {
         "source": "model",
         "timing": timing,
@@ -510,13 +510,13 @@ def _answer_events(data, stream=True):
         "tokens": tokens,
         "usage": total,
         "screenshot_text": shots,
-        "client_question": client_text if note else "",   # без комментария оператора (для сохранения в кэш)
+        "client_question": client_text if note else "",   # without the operator's comment (for saving to the cache)
         "seconds": seconds,
         "used_saved": used,
         "context_used": len(history_pairs),
         "model": used_model,
-        "fallback": used_model != config.MODEL,            # основная не ответила, ответила запасная
-        "provider": llm_client.served(used_model),         # кто ответил: Anthropic, Alibaba...
+        "fallback": used_model != config.MODEL,            # the main one did not answer, the fallback did
+        "provider": llm_client.served(used_model),         # who answered: Anthropic, Alibaba...
         "language": lang,
         "fit": fit,
         "search_fallback": (search or {}).get("fallback", ""),
@@ -526,7 +526,7 @@ def _answer_events(data, stream=True):
 
 @app.post("/api/answer")
 def api_answer():
-    """Ответ целиком одним JSON (его же использует Telegram-бот)."""
+    """The whole answer as one JSON (also used by the Telegram bot)."""
     data = request.get_json(silent=True) or {}
     result = None
     try:
@@ -540,8 +540,8 @@ def api_answer():
 
 @app.post("/api/answer/stream")
 def api_answer_stream():
-    """Тот же ответ потоком: строки JSON одна за другой. Первые слова видны, пока модель ещё пишет.
-    События: delta (кусок текста), reset (начать показ заново), result (итог), error."""
+    """The same answer as a stream: JSON lines one after another. The first words are visible while the model is still writing.
+    Events: delta (a piece of text), reset (start showing again), result (the outcome), error."""
     data = request.get_json(silent=True) or {}
 
     def line(obj):
@@ -560,17 +560,17 @@ def api_answer_stream():
             yield line({"event": "error", "error": str(e), "status": e.status})
         except Exception as e:
             app.logger.exception(e)
-            yield line({"event": "error", "error": f"Внутренняя ошибка сервера (код {_log_unexpected(e)}).", "status": 500})
+            yield line({"event": "error", "error": tr("Internal server error (code {code}).", code=_log_unexpected(e)), "status": 500})
 
     return Response(stream_with_context(generate()), mimetype="application/x-ndjson",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-# ---------- Проверка и правка готового ответа ----------
+# ---------- Checking and editing a finished answer ----------
 
 @app.post("/api/answer/check")
 def api_answer_check():
-    """Локальная проверка ответа по вашим правилам. Токены не тратит."""
+    """Local check of the answer against your rules. Spends no tokens."""
     data = request.get_json(silent=True) or {}
     mode = data.get("mode") if data.get("mode") in MODES else "chat"
     return jsonify(checks.check_answer(str(data.get("answer") or ""), mode, str(data.get("language") or "")))
@@ -578,10 +578,10 @@ def api_answer_check():
 
 @app.post("/api/answer/sent")
 def api_answer_sent():
-    """Ответ скопирован: запоминается разница между черновиком модели и тем, что ушло клиенту (токены не тратятся)."""
+    """The answer was copied: the difference between the model's draft and what went to the client is remembered (no tokens spent)."""
     data = request.get_json(silent=True) or {}
     if data.get("project") not in projects.PROJECTS:
-        return error("Неизвестный проект.")
+        return error(tr("Unknown project."))
     return jsonify(edits.record(data.get("mode") if data.get("mode") in MODES else "chat", data["project"], str(data.get("question") or ""),
                                 str(data.get("original") or ""), str(data.get("final") or ""), entry=str(data.get("entry") or ""),
                                 chat=str(data.get("chat") or ""), topic=str(data.get("topic") or "")))
@@ -594,9 +594,9 @@ def api_edits():
 
 @app.post("/api/edits/analyze")
 def api_edits_analyze():
-    """Служебная модель ищет повторяющиеся привычки в ваших правках и предлагает правила."""
+    """The service model looks for repeated habits in your edits and suggests rules."""
     if usage.summary()["limit_reached"]:
-        return error("Достигнут лимит токенов. Запросы к модели остановлены.", 429)
+        return error(tr("Token limit reached. Model requests are stopped."), 429)
     try:
         result, tokens = edits.analyze()
     except llm_client.LLMError as e:
@@ -608,8 +608,8 @@ def api_edits_analyze():
 
 @app.post("/api/prefetch")
 def api_prefetch():
-    """Оператор вставил вопрос, но ещё не отправил: заранее считаем вектор вопроса для поиска по базе и по кэшу ответов.
-    Это ровно те тексты, которые потом использует ответ, поэтому он начинается быстрее. Ответ сразу, работа в фоне."""
+    """The operator pasted a question but has not sent it yet: we compute the question vector in advance for the knowledge base and answer cache search.
+    These are exactly the texts the answer will use later, so it starts faster. Responds at once, the work runs in the background."""
     data = request.get_json(silent=True) or {}
     mode = data.get("mode") if data.get("mode") in MODES else "chat"
     question, _ = prompt_builder.split_operator_note((data.get("question") or "").strip()[:4000])
@@ -629,14 +629,14 @@ def api_prefetch():
 
 @app.post("/api/project/guess")
 def api_project_guess():
-    """Подсказка: какому проекту похож вопрос клиента (по названиям приложений и платформ, локально)."""
+    """Hint: which project the client's question resembles (by app and platform names, locally)."""
     data = request.get_json(silent=True) or {}
     return jsonify({"hint": projects.guess(str(data.get("text") or ""), str(data.get("current") or ""))})
 
 
-# ---------- проверка качества: регрессия и сверка с FACT-правилами ----------
+# ---------- quality check: regression and comparison with FACT rules ----------
 def _quality_answer(case):
-    """Ответ на тестовый кейс обычным путём: без кэша, без истории окна, без обучения на пометке."""
+    """An answer to a test case the normal way: no cache, no window history, no learning from the note."""
     from support import quality
     data = {"mode": "chat", "project": case["project"], "question": case["question"], "skip_cache": True, "_test": True}
     img = quality.image_url(case.get("image", ""))
@@ -716,21 +716,21 @@ def api_stale_scan():
     try:
         return jsonify(stale.scan(rebaseline=bool((request.get_json(silent=True) or {}).get("rebaseline"))))
     except Exception as e:
-        return error("Проверка не удалась (код %s)." % _log_unexpected(e), 502)
+        return error(tr("Check failed (code {code}).", code=_log_unexpected(e)), 502)
 
 
 @app.post("/api/stale/<flag_id>/dismiss")
 def api_stale_dismiss(flag_id):
     if not stale.dismiss(flag_id):
-        return error("Эта отметка уже закрыта или не найдена. Обновите список.", 404)
+        return error(tr("This flag is already closed or was not found. Refresh the list."), 404)
     return jsonify({"done": True})
 
 
 @app.post("/api/stale/<flag_id>/check")
 def api_stale_check(flag_id):
-    """Глубокая проверка одного ответа служебной моделью (только по вашей кнопке)."""
+    """Deep check of a single answer by the service model (only on your button press)."""
     if usage.summary()["limit_reached"]:
-        return error("Достигнут лимит токенов. Запросы к модели остановлены.", 429)
+        return error(tr("Token limit reached. Model requests are stopped."), 429)
     try:
         result, tokens = stale.deep_check(flag_id)
     except ValueError as e:
@@ -743,10 +743,10 @@ def api_stale_check(flag_id):
 
 @app.post("/api/answer/rewrite")
 def api_answer_rewrite():
-    """«Короче», «Мягче», «Подробнее», «Перевести мне»: правка готового ответа служебной моделью."""
+    """"Shorter", "Softer", "More detailed", "Translate for me": the service model edits a ready answer."""
     data = request.get_json(silent=True) or {}
     if usage.summary()["limit_reached"]:
-        return error("Достигнут лимит токенов. Запросы к модели остановлены.", 429)
+        return error(tr("Token limit reached. Model requests are stopped."), 429)
     try:
         text, tokens = rewrite.run(data.get("action"), data.get("answer"), data.get("mode") if data.get("mode") in MODES else "chat")
     except ValueError as e:
@@ -759,10 +759,10 @@ def api_answer_rewrite():
 
 @app.post("/api/answer/fix")
 def api_answer_fix():
-    """«Поправить»: оператор пишет поправку, основная модель переписывает ответ. По желанию поправка становится правилом."""
+    """"Correct": the operator writes a correction and the main model rewrites the answer. Optionally the correction becomes a rule."""
     data = request.get_json(silent=True) or {}
     if usage.summary()["limit_reached"]:
-        return error("Достигнут лимит токенов. Запросы к модели остановлены.", 429)
+        return error(tr("Token limit reached. Model requests are stopped."), 429)
     mode = data.get("mode") if data.get("mode") in MODES else "chat"
     project = data.get("project") if data.get("project") in projects.PROJECTS else ""
     question = prompt_builder.split_operator_note(str(data.get("question") or ""))[0]
@@ -789,13 +789,13 @@ def api_answer_fix():
     return jsonify(out)
 
 
-# ---------- Оценка ответа и выученные правила ----------
+# ---------- Answer rating and learned rules ----------
 
 @app.post("/api/feedback")
 def api_feedback_add():
     data = request.get_json(silent=True) or {}
     if data.get("project") not in projects.PROJECTS:
-        return error("Неизвестный проект.")
+        return error(tr("Unknown project."))
     try:
         item, tokens = feedback.submit(
             data.get("mode") if data.get("mode") in MODES else "chat", data["project"], str(data.get("question") or ""),
@@ -803,7 +803,7 @@ def api_feedback_add():
             chat=str(data.get("chat") or ""), topic=str(data.get("topic") or ""), model=str(data.get("model") or config.MODEL),
             reasons=[str(r) for r in data.get("reasons") or [] if isinstance(r, str)][:7])
     except (ValueError, TypeError) as e:
-        return error(str(e) if isinstance(e, ValueError) else "Оценка от 1 до 10.")
+        return error(str(e) if isinstance(e, ValueError) else tr("The rating is from 1 to 10."))
     out = {"item": item}
     if tokens:
         out["usage"] = _spend(tokens, llm_client.fast_model())
@@ -818,7 +818,7 @@ def api_feedback_list():
 
 @app.post("/api/feedback/<item_id>/example")
 def api_feedback_example(item_id):
-    """Оценка 8+ используется как образец стиля; здесь её можно исключить или вернуть."""
+    """A rating of 8+ is used as a style sample; here it can be excluded or restored."""
     on = bool((request.get_json(silent=True) or {}).get("on"))
     try:
         return jsonify({"example": feedback.set_example(item_id, on)})
@@ -828,7 +828,7 @@ def api_feedback_example(item_id):
 
 @app.post("/api/feedback/rule")
 def api_feedback_rule_add():
-    """Правило вручную: из замечания, которое сайт счёл слишком частным, или просто так."""
+    """A rule by hand: from a remark the site considered too specific, or just like that."""
     data = request.get_json(silent=True) or {}
     try:
         rule, tokens = feedback.add_manual_rule(str(data.get("text") or ""), data.get("group") or "all", data.get("mode") or "all",
@@ -849,7 +849,7 @@ def api_feedback_rule_edit(rule_id):
         ok = feedback.edit_rule(rule_id, (request.get_json(silent=True) or {}).get("text"))
     except ValueError as e:
         return error(str(e))
-    return jsonify({"saved": ok}) if ok else error("Правило не найдено.", 404)
+    return jsonify({"saved": ok}) if ok else error(tr("Rule not found."), 404)
 
 
 @app.delete("/api/feedback/rule/<rule_id>")
@@ -873,7 +873,7 @@ def api_feedback_reject(item_id):
         return error(str(e))
 
 
-# ---------- Отчёт, проверка качества ----------
+# ---------- Report, quality check ----------
 
 @app.get("/api/report")
 def api_report():
@@ -889,16 +889,16 @@ def api_report_resolve():
 
 @app.post("/api/report/backfill")
 def api_report_backfill():
-    """Проставляет темы старым обращениям (по 60 за нажатие)."""
+    """Assigns topics to old requests (60 per press)."""
     if usage.summary()["limit_reached"]:
-        return error("Достигнут лимит токенов. Запросы к модели остановлены.", 429)
+        return error(tr("Token limit reached. Model requests are stopped."), 429)
     result = report.backfill(60)
     if result["tokens"]["prompt_tokens"]:
         result["usage"] = _spend(result["tokens"], llm_client.fast_model())
     return jsonify(result)
 
 
-# ---------- Резервные копии, баланс, уведомления ----------
+# ---------- Backups, balance, notifications ----------
 
 @app.get("/api/backups")
 def api_backups():
@@ -924,8 +924,8 @@ def api_backup_restore(name):
     try:
         result = backup.restore(name)
     except (ValueError, OSError, zipfile.BadZipFile) as e:
-        return error(str(e) if isinstance(e, ValueError) else "Не удалось прочитать копию: " + str(e))
-    settings.load()                       # настройки из восстановленного settings.json действуют сразу
+        return error(str(e) if isinstance(e, ValueError) else tr("Could not read the backup: {err}", err=e))
+    settings.load()                       # settings from the restored settings.json take effect immediately
     return jsonify({**result, "backups": backup.list_backups()})
 
 
@@ -967,13 +967,13 @@ def api_events():
 
 @app.get("/api/models")
 def api_models():
-    """Модели OpenRouter с ценами и рекомендации для выбора в «Настройках»."""
+    """OpenRouter models with prices and recommendations for choosing in "Settings"."""
     return jsonify(models.overview(force=request.args.get("force") == "1"))
 
 
 @app.get("/api/models/providers")
 def api_model_providers():
-    """Провайдеры выбранной модели: цены, кэш запроса, доступность."""
+    """Providers of the selected model: prices, request cache, availability."""
     try:
         return jsonify({"providers": models.providers(request.args.get("model", ""))})
     except models.ModelsError as e:
@@ -989,14 +989,14 @@ def api_ticket():
     images = clean_images(data.get("images"))
     project = data.get("project") if data.get("project") in projects.PROJECTS else ""
     if not raw and not images:
-        return error("Вставьте текст обращения.")
+        return error(tr("Paste the text of the request."))
     if usage.summary()["limit_reached"]:
-        return error("Достигнут лимит токенов. Запросы к модели остановлены.", 429)
+        return error(tr("Token limit reached. Model requests are stopped."), 429)
     shots = ""
     try:
-        if images:   # скриншоты сначала пересказываются текстом, как во вкладке «Чат»
+        if images:   # screenshots are first retold as text, as in the "Chat" tab
             shots, shot_tokens = llm_client.describe_images(images, raw)
-            raw = (raw or "Клиент прислал скриншот без текста.") + "\n\nScreenshot content (read by a vision model):\n" + shots
+            raw = (raw or "The client sent a screenshot without text.") + "\n\nScreenshot content (read by a vision model):\n" + shots
         answer, tokens = llm_client.ask(ticket.build_messages(raw, project), max_tokens=400)
         if images:
             tokens = {k: tokens[k] + shot_tokens[k] for k in tokens}
@@ -1011,7 +1011,7 @@ def api_ticket():
                     "seconds": round(time.perf_counter() - t0, 1)})
 
 
-# ---------- Раздел «Ассистент» ----------
+# ---------- "Assistant" section ----------
 
 def _count_assistant(tokens):
     before = usage.summary()["cost_usd"]
@@ -1032,11 +1032,11 @@ def api_assistant_ask():
     text = (data.get("text") or "").strip()
     images = clean_images(data.get("images"))
     if not text and not images:
-        return error("Напишите сообщение или приложите скриншот.")
+        return error(tr("Write a message or attach a screenshot."))
     if usage.summary()["limit_reached"]:
-        return error("Достигнут лимит токенов. Запросы к модели остановлены.", 429)
+        return error(tr("Token limit reached. Model requests are stopped."), 429)
     shots, shot_tokens = "", None
-    if images:      # скриншот сначала пересказывается текстом (один раз), потом хранится в сообщении
+    if images:      # the screenshot is first retold as text (once), then stored in the message
         try:
             shots, shot_tokens = llm_client.describe_images(images, text, prompt=llm_client.ASSISTANT_VISION_PROMPT, max_tokens=1000)
         except llm_client.LLMError as e:
@@ -1070,19 +1070,19 @@ def api_assistant_clear():
     return jsonify(assistant.clear((request.get_json(silent=True) or {}).get("chat")))
 
 
-# ---------- Окна чата и email ----------
+# ---------- Chat and email windows ----------
 
 @app.get("/api/chatlog/<mode>")
 def api_chatlog_view(mode):
     if mode not in MODES:
-        return error("Неизвестный режим.", 404)
+        return error(tr("Unknown mode."), 404)
     return jsonify(chat_meta.decorate(chat_log.view(mode, request.args.get("chat"))))
 
 
 @app.post("/api/chatlog/<mode>/chat")
 def api_chatlog_new(mode):
     if mode not in MODES:
-        return error("Неизвестный режим.", 404)
+        return error(tr("Unknown mode."), 404)
     body = request.get_json(silent=True) or {}
     project = body.get("project") if body.get("project") in projects.PROJECTS else ""
     after = body.get("after") if isinstance(body.get("after"), str) else None
@@ -1092,18 +1092,18 @@ def api_chatlog_new(mode):
 @app.delete("/api/chatlog/<mode>/chat/<chat_id>")
 def api_chatlog_delete(mode, chat_id):
     if mode not in MODES:
-        return error("Неизвестный режим.", 404)
+        return error(tr("Unknown mode."), 404)
     return jsonify(chat_meta.decorate(chat_log.delete_chat(mode, chat_id)))
 
 
 @app.put("/api/chatlog/<mode>/chat/<chat_id>")
 def api_chatlog_rename(mode, chat_id):
     if mode not in MODES:
-        return error("Неизвестный режим.", 404)
+        return error(tr("Unknown mode."), 404)
     body = request.get_json(silent=True) or {}
-    if "project" in body:                      # окно запоминает свой проект; открытое окно не меняется
+    if "project" in body:                      # a window remembers its own project; an open window does not change
         if body["project"] not in projects.PROJECTS:
-            return error("Неизвестный проект.")
+            return error(tr("Unknown project."))
         return jsonify({"saved": chat_log.set_project(mode, chat_id, body["project"])})
     title = str(body.get("title") or "")
     return jsonify(chat_meta.decorate(chat_log.rename_chat(mode, chat_id, title)))
@@ -1112,13 +1112,13 @@ def api_chatlog_rename(mode, chat_id):
 @app.post("/api/chatlog/<mode>/context")
 def api_chatlog_context(mode):
     if mode not in MODES:
-        return error("Неизвестный режим.", 404)
+        return error(tr("Unknown mode."), 404)
     body = request.get_json(silent=True) or {}
     count = body.get("count")
     try:
         count = int(count) if count is not None else None
     except (TypeError, ValueError):
-        return error("Число ответов должно быть числом.")
+        return error(tr("The number of answers must be a number."))
     try:
         return jsonify(chat_meta.decorate(chat_log.set_context(mode, body.get("chat"), bool(body.get("on")), count)))
     except ValueError as e:
@@ -1128,7 +1128,7 @@ def api_chatlog_context(mode):
 @app.post("/api/chatlog/<mode>/clear")
 def api_chatlog_clear(mode):
     if mode not in MODES:
-        return error("Неизвестный режим.", 404)
+        return error(tr("Unknown mode."), 404)
     chat_id = (request.get_json(silent=True) or {}).get("chat")
     try:
         return jsonify(chat_meta.decorate(chat_log.clear_chat(mode, chat_id)))
@@ -1138,20 +1138,20 @@ def api_chatlog_clear(mode):
 
 @app.put("/api/chatlog/<mode>/entry/<chat_id>/<entry_id>")
 def api_chatlog_entry(mode, chat_id, entry_id):
-    """Оператор поправил ответ: в истории остаётся отправленный вариант."""
+    """The operator corrected the answer: the sent version stays in the history."""
     if mode not in MODES:
-        return error("Неизвестный режим.", 404)
+        return error(tr("Unknown mode."), 404)
     answer = ((request.get_json(silent=True) or {}).get("answer") or "").strip()
     if not answer:
-        return error("Ответ не может быть пустым.")
+        return error(tr("The answer cannot be empty."))
     return jsonify({"updated": chat_log.update_answer(mode, chat_id, entry_id, answer)})
 
 
 @app.delete("/api/chatlog/<mode>/entry/<chat_id>/<entry_id>")
 def api_chatlog_entry_delete(mode, chat_id, entry_id):
-    """Удалить сообщение из окна: оно пропадает и из контекста диалога."""
+    """Delete a message from the window: it also disappears from the dialog context."""
     if mode not in MODES:
-        return error("Неизвестный режим.", 404)
+        return error(tr("Unknown mode."), 404)
     try:
         return jsonify(chat_meta.decorate(chat_log.delete_entry(mode, chat_id, entry_id)))
     except ValueError as e:
@@ -1170,18 +1170,18 @@ def api_cache_list():
 
 @app.post("/api/cache")
 def api_cache_add():
-    """Сохранение только по кнопке оператора."""
+    """Saving only on the operator's button."""
     data = request.get_json(silent=True) or {}
     mode = data.get("mode")
     project = data.get("project")
     question = (data.get("question") or "").strip()
     answer = (data.get("answer") or "").strip()
     if mode not in MODES or project not in projects.PROJECTS:
-        return error("Неизвестный режим или проект.")
+        return error(tr("Unknown mode or project."))
     if not question or not answer:
-        return error("Нужны и вопрос, и ответ.")
+        return error(tr("Both a question and an answer are required."))
     if config.UNKNOWN_MARK in answer:
-        return error(f"Ответ «{config.UNKNOWN_MARK}» сохранять нельзя. Впишите настоящий ответ.")
+        return error(tr("The answer \"{mark}\" cannot be saved. Enter a real answer.", mark=config.UNKNOWN_MARK))
     entry = cache.add(projects.group_of(project), mode, question, answer)
     _BG.submit(prompt_builder.warm_index)
     return jsonify({"entry": entry})
@@ -1196,7 +1196,7 @@ def api_cache_update(entry_id):
         answer=(data.get("answer") or "").strip(),
     )
     if not entry:
-        return error("Запись не найдена.", 404)
+        return error(tr("Entry not found."), 404)
     return jsonify({"entry": entry})
 
 
@@ -1209,14 +1209,14 @@ def api_cache_delete(entry_id):
 def api_cache_clear():
     group = (request.get_json(silent=True) or {}).get("group")
     if group not in projects.GROUPS:
-        return error("Выберите группу для очистки.")
+        return error(tr("Choose a group to clear."))
     return jsonify({"deleted": cache.clear_group(group)})
 
 
-# ---------- Обновление программы из архива ----------
+# ---------- Updating the program from an archive ----------
 
 def _local_request():
-    """Обновление и файлы программы меняет только администратор (роль из серверной сессии)."""
+    """Only the administrator changes updates and program files (role from the server-side session)."""
     return auth_web.is_admin()
 
 
@@ -1232,14 +1232,14 @@ def api_update_state():
 
 @app.post("/api/update/config")
 def api_update_config():
-    """Репозиторий, ветка и ключ GitHub для обновлений. Ключ хранится в .env и наружу не отдаётся."""
+    """Repository, branch and GitHub key for updates. The key is stored in .env and is never returned."""
     if not _local_request():
-        return error("Обновление доступно только с компьютера, где запущен сайт.", 403)
+        return error(tr("Updating is available only from the computer where the site is running."), 403)
     body = request.get_json(silent=True) or {}
     repo = str(body.get("repo") or "").strip()
     branch = str(body.get("branch") or "main").strip() or "main"
     if repo and not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
-        return error("Репозиторий пишется как ИМЯ/РЕПО, например 1kdev/AI-Support.")
+        return error(tr("The repository is written as NAME/REPO, for example 1kdev/AI-Support."))
     try:
         fields = {"UPDATE_REPO": repo, "UPDATE_BRANCH": branch}
         if "auto" in body:
@@ -1254,9 +1254,9 @@ def api_update_config():
 
 @app.post("/api/update/check")
 def api_update_check():
-    """Есть ли в репозитории версия новее установленной."""
+    """Is there a version in the repository newer than the installed one."""
     if not _local_request():
-        return error("Обновление доступно только с компьютера, где запущен сайт.", 403)
+        return error(tr("Updating is available only from the computer where the site is running."), 403)
     try:
         return jsonify(updater.check_remote())
     except updater.UpdateError as e:
@@ -1265,9 +1265,9 @@ def api_update_check():
 
 @app.post("/api/update/inspect")
 def api_update_inspect():
-    """Разбор архива без установки: список файлов и ошибки. Архив: файл (поле file) или ссылка (url)."""
+    """Archive analysis without installing: list of files and errors. The archive: a file (field file) or a link (url)."""
     if not _local_request():
-        return error("Обновление доступно только с компьютера, где запущен сайт.", 403)
+        return error(tr("Updating is available only from the computer where the site is running."), 403)
     try:
         if "file" in request.files:
             return jsonify(updater.inspect(request.files["file"].read()))
@@ -1276,7 +1276,7 @@ def api_update_inspect():
             return jsonify(updater.inspect_remote())
         url = str(body.get("url") or getattr(config, "UPDATE_URL", "") or "").strip()
         if not url:
-            return error("Выберите файл обновления или укажите ссылку.")
+            return error(tr("Choose an update file or give a link."))
         return jsonify(updater.inspect_url(url))
     except updater.UpdateError as e:
         return error(str(e))
@@ -1284,16 +1284,16 @@ def api_update_inspect():
 
 @app.post("/api/update/apply")
 def api_update_apply():
-    """Установка проверенного обновления. Сайт сам перезапустится через секунду."""
+    """Install a verified update. The site restarts itself in a second."""
     if not _local_request():
-        return error("Обновление доступно только с компьютера, где запущен сайт.", 403)
+        return error(tr("Updating is available only from the computer where the site is running."), 403)
     body = request.get_json(silent=True) or {}
     try:
         result = updater.apply(str(body.get("token") or ""))
     except updater.UpdateError as e:
         return error(str(e))
     except Exception as e:
-        return error("Не удалось установить обновление (код %s)." % _log_unexpected(e), 500)
+        return error(tr("Could not install the update (code {code}).", code=_log_unexpected(e)), 500)
     result["restart"] = os.name != "nt" or True
     updater.restart()
     return jsonify(result)
@@ -1301,9 +1301,9 @@ def api_update_apply():
 
 @app.get("/api/review/download")
 def api_review_download():
-    """Файл с правилами и оценками: скачать и передать на разбор."""
+    """File with rules and ratings: download and pass on for review."""
     if not _local_request():
-        return error("Доступно только с компьютера, где запущен сайт.", 403)
+        return error(tr("Available only from the computer where the site is running."), 403)
     from services import review_export
     return Response(review_export.dumps(), mimetype="application/json",
                     headers={"Content-Disposition": "attachment; filename=ai-support-review.json"})
@@ -1311,9 +1311,9 @@ def api_review_download():
 
 @app.post("/api/review/upload")
 def api_review_upload():
-    """Отправить правила и оценки в папку review/ репозитория GitHub одним нажатием."""
+    """Send rules and ratings to the review/ folder of the GitHub repository with one press."""
     if not _local_request():
-        return error("Доступно только с компьютера, где запущен сайт.", 403)
+        return error(tr("Available only from the computer where the site is running."), 403)
     from services import review_export
     try:
         return jsonify(review_export.upload())
@@ -1323,9 +1323,9 @@ def api_review_upload():
 
 @app.post("/api/review/apply")
 def api_review_apply():
-    """Установить оптимизированные правила из review/proposed/ репозитория (старые сохраняются в backups/)."""
+    """Install optimized rules from review/proposed/ of the repository (the old ones are kept in backups/)."""
     if not _local_request():
-        return error("Доступно только с компьютера, где запущен сайт.", 403)
+        return error(tr("Available only from the computer where the site is running."), 403)
     from services import review_export
     try:
         return jsonify(review_export.apply_proposed())
@@ -1335,7 +1335,7 @@ def api_review_apply():
 
 @app.post("/api/rules/audit")
 def api_rules_audit():
-    """Проверка правил на противоречия, дубли, неверную область и расхождения с базой знаний (ничего не меняет)."""
+    """Check the rules for contradictions, duplicates, a wrong scope and mismatches with the knowledge base (changes nothing)."""
     from support import rules_audit
     try:
         return jsonify(rules_audit.run())
@@ -1345,7 +1345,7 @@ def api_rules_audit():
 
 @app.post("/api/rules/audit/apply")
 def api_rules_audit_apply():
-    """Удалить выбранные правила и/или перенести их в другую группу."""
+    """Delete the selected rules and/or move them to another group."""
     from support import rules_audit
     data = request.get_json(silent=True) or {}
     removed, moved = rules_audit.apply(data.get("remove") or [], data.get("scope") or {})
@@ -1354,34 +1354,34 @@ def api_rules_audit_apply():
 
 def _training_guard():
     if usage.summary()["limit_reached"]:
-        return error("Достигнут лимит токенов. Запросы к модели остановлены.", 429)
+        return error(tr("Token limit reached. Model requests are stopped."), 429)
     return None
 
 
 @app.post("/api/training/propose")
 def api_training_propose():
-    """Ваше замечание к ответу тренировки: модель переформулирует его в правило (пока не сохраняет)."""
+    """Your remark on a training answer: the model rephrases it into a rule (does not save yet)."""
     from study import training
     data = request.get_json(silent=True) or {}
     comment = " ".join(str(data.get("comment") or "").split())[:900]
     case = training.find_case(str(data.get("chat") or ""), str(data.get("case") or ""))
     if not case:
-        return error("Не нашла такой ответ.", 404)
+        return error(tr("Could not find that answer."), 404)
     if len(comment) < 5:
-        return error("Напишите замечание.")
+        return error(tr("Write a remark."))
     return jsonify(training.propose_rule(case, comment))
 
 
 @app.post("/api/training/accept")
 def api_training_accept():
-    """Добавить предложенное правило в rules/learned.md (действует на все следующие ответы)."""
+    """Add the suggested rule to rules/learned.md (applies to all following answers)."""
     import uuid
     from support import feedback
     data = request.get_json(silent=True) or {}
     group, mode = str(data.get("group") or "all"), str(data.get("mode") or "all")
     text = " ".join(str(data.get("text") or "").split())[:400]
     if group not in feedback.GROUPS or mode not in feedback.MODES or len(text) < 12:
-        return error("Некорректное правило.")
+        return error(tr("Invalid rule."))
     if feedback._is_duplicate(text, group, mode):
         return jsonify({"ok": True, "duplicate": True})
     feedback.add_rule(group, mode, text, uuid.uuid4().hex[:8])
@@ -1422,7 +1422,7 @@ def api_training_chats_clear():
 def api_training_chat(chat_id):
     from study import training
     chat = training.get_chat(chat_id)
-    return jsonify(chat) if chat else error("Такого чата нет.", 404)
+    return jsonify(chat) if chat else error(tr("There is no such chat."), 404)
 
 
 @app.delete("/api/training/chats/<chat_id>")
@@ -1430,7 +1430,7 @@ def api_training_chat_delete(chat_id):
     from study import training
     try:
         if not training.delete_chat(chat_id):
-            return error("Такого чата нет.", 404)
+            return error(tr("There is no such chat."), 404)
     except ValueError as e:
         return error(str(e), 409)
     return jsonify({"ok": True})
@@ -1438,7 +1438,7 @@ def api_training_chat_delete(chat_id):
 
 @app.post("/api/training/chats/<chat_id>/<action>")
 def api_training_chat_action(chat_id, action):
-    """next: модель задаёт вопросы; ask: вопрос пишете вы; correct: ваша правка к последнему ответу; compress: сжать историю."""
+    """next: the model asks questions; ask: you write the question; correct: your correction of the last answer; compress: compress the history."""
     from study import training
     blocked = _training_guard()
     if blocked:
@@ -1452,10 +1452,10 @@ def api_training_chat_action(chat_id, action):
             training.start_job(chat_id, "next", n=data.get("n", 1), focus=str(data.get("focus") or ""))
         elif action in ("ask", "correct"):
             if len(text) < 2:
-                return error("Напишите сообщение.")
+                return error(tr("Write a message."))
             training.start_job(chat_id, action, text=text, project=str(data.get("project") or ""))
         else:
-            return error("Неизвестное действие.", 404)
+            return error(tr("Unknown action."), 404)
     except ValueError as e:
         return error(str(e), 409)
     except llm_client.LLMError as e:
@@ -1466,21 +1466,21 @@ def api_training_chat_action(chat_id, action):
 @app.post("/api/update/rollback")
 def api_update_rollback():
     if not _local_request():
-        return error("Обновление доступно только с компьютера, где запущен сайт.", 403)
+        return error(tr("Updating is available only from the computer where the site is running."), 403)
     body = request.get_json(silent=True) or {}
     try:
         result = updater.rollback(str(body.get("name") or "") or None)
     except updater.UpdateError as e:
         return error(str(e))
     except Exception as e:
-        return error("Не удалось откатить (код %s)." % _log_unexpected(e), 500)
+        return error(tr("Could not roll back (code {code}).", code=_log_unexpected(e)), 500)
     updater.restart()
     return jsonify(result)
 
 
 @app.post("/api/cache-test")
 def api_cache_test():
-    """Живая проверка кэша запроса: два одинаковых запроса к основной модели (доли цента)."""
+    """Live check of the request cache: two identical requests to the main model (fractions of a cent)."""
     try:
         result = llm_client.cache_probe()
     except llm_client.LLMError as e:
@@ -1492,7 +1492,7 @@ def api_cache_test():
 
 @app.get("/api/cache-advice")
 def api_cache_advice():
-    """Умеет ли выбранная модель и провайдер кэш запроса (по данным OpenRouter). Может занять секунду: идёт запрос в сеть."""
+    """Whether the selected model and provider support the request cache (per OpenRouter data). May take a second: a network request is made."""
     status, text = llm_client.cache_advice(config.MODEL, getattr(config, "PROVIDER", ""))
     return jsonify({"status": status, "text": text, "model": config.MODEL})
 
@@ -1508,7 +1508,7 @@ def api_settings_save():
         settings.save(request.get_json(silent=True) or {})
     except ValueError as e:
         return error(str(e))
-    telegram_bot.start(app)   # если только что вписали токен Telegram-бота, бот запускается сразу
+    telegram_bot.start(app)   # if a Telegram bot token has just been entered, the bot starts at once
     return jsonify(settings.current())
 
 
@@ -1524,7 +1524,7 @@ def api_telegram_diagnose():
 
 @app.get("/api/files")
 def api_files():
-    """Список текстов (правила, базы знаний, примеры) для редактора в настройках."""
+    """List of texts (rules, knowledge bases, examples) for the editor in settings."""
     files = prompt_builder.editable_files()
     return jsonify({"files": [{"name": n, "label": label} for n, label in files.items()]})
 
@@ -1533,7 +1533,7 @@ def api_files():
 def api_file_get():
     name = request.args.get("name")
     if name not in prompt_builder.editable_files():
-        return error("Этот файл нельзя открыть.", 404)
+        return error(tr("This file cannot be opened."), 404)
     path = config.BASE_DIR / name
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     return jsonify({"name": name, "text": text})
@@ -1544,18 +1544,18 @@ def api_file_save():
     data = request.get_json(silent=True) or {}
     name = data.get("name")
     if name not in prompt_builder.editable_files():
-        return error("Этот файл нельзя менять.", 404)
-    if name == "projects.json":                # проекты проверяются до записи: ошибка в файле не должна сломать сайт
+        return error(tr("This file cannot be changed."), 404)
+    if name == "projects.json":                # projects are validated before writing: an error in the file must not break the site
         try:
             projects.parse(data.get("text") or "")
         except projects.ProjectsError as e:
-            return error(f"Проекты не сохранены: {e}")
+            return error(tr("Projects were not saved: {err}", err=e))
     (config.BASE_DIR / name).write_text(data.get("text") or "", encoding="utf-8")
     if name == "projects.json":
         projects.refresh()
-    _BG.submit(prompt_builder.warm_index)     # новые и изменённые тексты индексируются сразу, а не в первом вопросе после правки
+    _BG.submit(prompt_builder.warm_index)     # new and changed texts are indexed at once, not in the first question after an edit
     if name.startswith("kb/"):
-        _BG.submit(stale.scan)                # база знаний изменилась: ищем сохранённые ответы, которые могли устареть
+        _BG.submit(stale.scan)                # the knowledge base changed: look for saved answers that may have become outdated
     return jsonify({"saved": True})
 
 
@@ -1566,7 +1566,7 @@ def api_usage_reset():
 
 @app.get("/api/usage/history")
 def api_usage_history():
-    """Все запросы к модели (время, токены, стоимость) для графика. Хранится в файле, переживает перезапуск."""
+    """All requests to the model (time, tokens, cost) for the chart. Stored in a file, survives a restart."""
     return jsonify({"entries": history.load()})
 
 
@@ -1578,7 +1578,7 @@ def api_usage_history_clear():
 
 @app.get("/api/openrouter/key")
 def api_openrouter_key():
-    """Расход по ключу прямо из OpenRouter: сегодня, неделя, месяц, всего, остаток лимита."""
+    """Spending per key straight from OpenRouter: today, week, month, total, remaining limit."""
     try:
         return jsonify(openrouter_stats.key_info())
     except openrouter_stats.ORError as e:
@@ -1587,7 +1587,7 @@ def api_openrouter_key():
 
 @app.get("/api/openrouter/activity")
 def api_openrouter_activity():
-    """Расход по дням за 30 дней из OpenRouter (нужен management-ключ)."""
+    """Daily spending for 30 days from OpenRouter (needs a management key)."""
     try:
         return jsonify({"days": openrouter_stats.activity()})
     except openrouter_stats.ORError as e:
@@ -1595,7 +1595,7 @@ def api_openrouter_activity():
 
 
 def _log_unexpected(e):
-    """Полная ошибка уходит в лог сервера, клиенту — только короткий код для поиска в логе."""
+    """The full error goes to the server log; the client gets only a short code to search for in the log."""
     error_id = uuid.uuid4().hex[:8]
     app.logger.exception("error_id=%s: %s", error_id, e)
     return error_id
@@ -1603,53 +1603,53 @@ def _log_unexpected(e):
 
 @app.errorhandler(Exception)
 def handle_unexpected(e):
-    """Любая непредвиденная ошибка: понятный ответ вместо падения."""
-    if isinstance(e, HTTPException):            # 404, 405 и т.п. остаются сами собой, а не превращаются в «внутреннюю ошибку»
+    """Any unexpected error: an understandable reply instead of a crash."""
+    if isinstance(e, HTTPException):            # 404, 405 etc. stay themselves instead of turning into an "internal error"
         return (jsonify({"error": e.description}), e.code) if request.path.startswith("/api/") else e
     error_id = _log_unexpected(e)
     if request.path.startswith("/api/"):
-        return error(f"Внутренняя ошибка сервера (код {error_id}). Подробности — в логе сервера.", 500)
-    return f"Ошибка сервера (код {error_id}).", 500
+        return error(tr("Internal server error (code {code}). Details are in the server log.", code=error_id), 500)
+    return tr("Server error (code {code}).", code=error_id), 500
 
 
-# ---------- Команды в терминале сервера ----------
+# ---------- Commands in the server terminal ----------
 
 def restart_server():
-    """Запускает сервер заново той же командой, которой он был запущен."""
-    print("Перезапуск сервера…", flush=True)
+    """Restarts the server with the same command it was started with."""
+    print("Restarting the server...", flush=True)
     args = [sys.executable] + sys.argv
-    if os.name == "nt":          # на Windows execv ненадёжен: стартуем новый процесс и выходим
+    if os.name == "nt":          # on Windows execv is unreliable: start a new process and exit
         subprocess.Popen(args)
         os._exit(0)
     os.execv(sys.executable, args)
 
 
-CONSOLE_HELP = ("Команды: restart (перезапуск), stop (остановка), help (эта подсказка).")
+CONSOLE_HELP = ("Commands: restart, stop, help (this hint).")
 
 
 def console_loop():
-    """Читает команды из терминала, где запущен сервер. Если ввода нет (фоновый запуск), тихо завершается."""
+    """Reads commands from the terminal the server runs in. If there is no input (background start), exits quietly."""
     while True:
         try:
             line = input()
         except (EOFError, KeyboardInterrupt, OSError):
             return
         cmd = line.strip().lower()
-        if cmd in ("restart", "r", "рестарт"):
+        if cmd in ("restart", "r", "рестарт"):     # "рестарт" = Russian alias for restart
             restart_server()
         elif cmd in ("stop", "quit", "exit", "q"):
-            print("Сервер остановлен.", flush=True)
+            print("Server stopped.", flush=True)
             os._exit(0)
         elif cmd in ("help", "?", "h"):
             print(CONSOLE_HELP, flush=True)
         elif cmd:
-            print(f"Неизвестная команда «{cmd}». {CONSOLE_HELP}", flush=True)
+            print(f"Unknown command \"{cmd}\". {CONSOLE_HELP}", flush=True)
 
 
 if __name__ == "__main__":
-    print(f"Откройте в браузере: http://{config.HOST}:{config.PORT}")
-    telegram_bot.start(app, verbose=True)   # Telegram-бот, если задан его токен (см. README)
-    jobs.start()              # суточная резервная копия и проверка баланса
+    print(f"Open in the browser: http://{config.HOST}:{config.PORT}")
+    telegram_bot.start(app, verbose=True)   # Telegram bot, if its token is set (see README)
+    jobs.start()              # daily backup and balance check
     if sys.stdin and sys.stdin.isatty():
         print(CONSOLE_HELP, flush=True)
         threading.Thread(target=console_loop, daemon=True).start()

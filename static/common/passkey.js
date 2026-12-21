@@ -1,17 +1,17 @@
 "use strict";
-// Ключи доступа (passkey): Face ID / Touch ID / отпечаток. Общий помощник для страницы входа и настроек.
-// Passkey.supported — браузер умеет ключи; Passkey.create(options) / Passkey.get(options) — вызвать окно системы
-// и вернуть ответ в виде, который ждёт сервер (двоичные поля в base64url).
+// Passkeys: Face ID / Touch ID / fingerprint. Shared helper for the login page and the settings.
+// Passkey.supported: the browser supports passkeys; Passkey.create(options) / Passkey.get(options) open the system dialog
+// and return the response in the form the server expects (binary fields as base64url).
 (function () {
   const toBuf = (s) => { s = s.replace(/-/g, "+").replace(/_/g, "/"); const b = atob(s + "===".slice((s.length + 3) % 4)); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
   const toB64 = (buf) => { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
   const supported = !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create);
   function friendly(e) {
     const n = e && e.name;
-    if (n === "NotAllowedError" || n === "AbortError") return new Error("Отменено или время вышло.");
-    if (n === "InvalidStateError") return new Error("Этот ключ уже добавлен на этом устройстве.");
-    if (n === "SecurityError") return new Error("Ключи работают только на сайте по HTTPS.");
-    if (n === "NotSupportedError") return new Error("Это устройство не умеет ключи доступа.");
+    if (n === "NotAllowedError" || n === "AbortError") return new Error(t("Cancelled or timed out."));
+    if (n === "InvalidStateError") return new Error(t("This key has already been added on this device."));
+    if (n === "SecurityError") return new Error(t("Passkeys only work on a site served over HTTPS."));
+    if (n === "NotSupportedError") return new Error(t("This device does not support passkeys."));
     return e instanceof Error ? e : new Error(String(e));
   }
   async function create(o) {

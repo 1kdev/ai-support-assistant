@@ -1,4 +1,4 @@
-"""Все настройки проекта в одном месте."""
+"""All project settings in one place."""
 import os
 from pathlib import Path
 
@@ -7,168 +7,169 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).parent
 load_dotenv(BASE_DIR / ".env")
 
-# Все файлы, которые программа пишет сама (кэш ответов, история окон, счётчик токенов, индекс поиска,
-# настройки из интерфейса), лежат в папке data/. Тексты, которые правите вы, остаются
-# в rules/, kb/, examples/, scripts/.
+# Every file the program writes itself (answer cache, window history, token counter, search index,
+# settings saved from the UI) lives in the data/ folder. The texts you edit by hand stay
+# in rules/, kb/, examples/, scripts/.
 DATA_DIR = BASE_DIR / "data"
 DATA_FILES = ("answers.json", "chat_log.json", "chat_meta.json", "kb_index.json", "settings.json", "models_cache.json",
               "telegram_bot.json", "usage.json", "usage_history.jsonl",
               "feedback.json", "questions_log.json", "quality_runs.json", "gaps.json", "edits.json", "stale.json")
 DATA_DIR.mkdir(exist_ok=True)
-# Перенос со старой раскладки: файл данных, оставшийся в корне проекта, один раз переезжает в data/.
-# Если в data/ такой файл уже есть, корневой не трогается.
+# Migration from the old layout: a data file left in the project root is moved into data/ once.
+# If data/ already has such a file, the root one is left alone.
 for _name in DATA_FILES:
     _old = BASE_DIR / _name
     if _old.is_file() and not (DATA_DIR / _name).exists():
         _old.replace(DATA_DIR / _name)
 
-# --- Модель (через OpenRouter, openrouter.ai) ---
-# Название модели и адрес API меняются здесь, одной строкой.
-# Модель также можно сменить в интерфейсе, в разделе «Настройки».
+# --- Model (via OpenRouter, openrouter.ai) ---
+# The model name and API address are changed here, on one line.
+# The model can also be changed in the UI, under "Settings".
 MODEL = "qwen/qwen3.8-flash"
 VISION_MODEL = "qwen/qwen3.7-flash"
 BASE_URL = "https://openrouter.ai/api/v1"
-# Ключ берётся из файла .env (см. .env.example) или вводится в «Настройках».
+# The key is read from the .env file (see .env.example) or entered under "Settings".
 API_KEY = os.getenv("OPENROUTER_API_KEY", "")
-# Необязательный management-ключ OpenRouter (openrouter.ai/settings/management-keys).
-# Нужен только для графика расходов по дням напрямую из OpenRouter (раздел «Статистика»).
+# Optional OpenRouter management key (openrouter.ai/settings/management-keys).
+# Only needed for the per-day spending chart straight from OpenRouter ("Statistics" section).
 MANAGEMENT_KEY = os.getenv("OPENROUTER_MANAGEMENT_KEY", "")
-UPDATE_TOKEN = os.getenv("UPDATE_GITHUB_TOKEN", "")      # ключ GitHub для обновлений из приватного репозитория (хранится в .env, в репозиторий не попадает)
-UPDATE_REPO = ""                                          # репозиторий с обновлениями, например "ИМЯ/РЕПО" (задаётся в «Настройки → Обновление»)
+UPDATE_TOKEN = os.getenv("UPDATE_GITHUB_TOKEN", "")      # GitHub token for updates from a private repository (stored in .env, never committed)
+UPDATE_REPO = ""                                          # repository with updates, e.g. "NAME/REPO" (set under "Settings -> Update")
 UPDATE_BRANCH = "main"
-UPDATE_AUTO = False                                       # True: новые версии из репозитория ставятся сами (перезапуск на 2-3 секунды)
+UPDATE_AUTO = False                                       # True: new versions from the repository are installed automatically (restart takes 2-3 seconds)
 
 TEMPERATURE = 0.3
-ENABLE_THINKING = False      # режим размышления выключен
-MAX_ANSWER_TOKENS = 940     # максимальная длина ответа модели
-# Длина ответа отдельно для чата и для писем (меняется в «Настройки → Ответы»):
-# "rules" = как написано в rules/chat.md или rules/email.md, "short", "medium", "long", "full".
+ENABLE_THINKING = False      # thinking mode is off
+MAX_ANSWER_TOKENS = 940     # maximum model answer length
+# Answer length, separately for chat and for emails (changed under "Settings -> Answers"):
+# "rules" = as written in rules/chat.md or rules/email.md, "short", "medium", "long", "full".
 CHAT_LENGTH = "rules"
 EMAIL_LENGTH = "long"
-# Свой диапазон (вариант "custom" выше): чат в знаках с пробелами, письмо в предложениях основной части.
+# Custom range (the "custom" option above): chat in characters with spaces, email in sentences of the main body.
 CHAT_LENGTH_MIN = 300
 CHAT_LENGTH_MAX = 800
 EMAIL_SENTENCES_MIN = 5
 EMAIL_SENTENCES_MAX = 8
-REQUEST_TIMEOUT = 60         # секунд
+REQUEST_TIMEOUT = 60         # seconds
 
-# --- Скорость и стоимость (меняется в «Настройки → Модели») ---
-# Дешёвая быстрая модель для служебных задач: определить язык клиента, перевести ответ. Пусто = основная модель.
+# --- Speed and cost (changed under "Settings -> Models") ---
+# Cheap fast model for service tasks: detecting the customer's language, translating the answer. Empty = main model.
 FAST_MODEL = "qwen/qwen3.7-flash"
-# Запасная модель: если основная не ответила из-за сбоя (таймаут, 429, 5xx, нет провайдера), тот же запрос идёт на неё.
-# Пусто = без запасной. Ошибки ключа и баланса запасной не лечатся.
+# Fallback model: if the main one fails (timeout, 429, 5xx, no provider), the same request goes to it.
+# Empty = no fallback. Key and balance errors are not retried on the fallback.
 FALLBACK_MODEL = "anthropic/claude-haiku-5.5"
-# Провайдер основной модели: "" (автоматически), "sort:throughput" (самый быстрый), "sort:latency" (быстрый отклик),
-# "sort:price" (самый дешёвый) или название провайдера, например "anthropic", "alibaba".
+# Main model provider: "" (automatic), "sort:throughput" (fastest), "sort:latency" (quickest response),
+# "sort:price" (cheapest) or a provider name, e.g. "anthropic", "alibaba".
 PROVIDER = ""
-# Ответ показывается по мере написания (первые слова через секунду), а не целиком в конце.
+# The answer is shown as it is written (first words after a second) instead of all at once at the end.
 STREAM = True
-# Кэш запроса: постоянная часть (правила, роль) оплачивается со скидкой до 90% и обрабатывается быстрее.
-# TTL: сколько минут кэш живёт без обращений: "5m" (дешевле запись) или "1h" (если запросы реже, чем раз в 5 минут).
+# Request cache: the constant part (rules, role) is billed at up to a 90% discount and processed faster.
+# TTL: how many minutes the cache lives without hits: "5m" (cheaper write) or "1h" (if requests come less often than every 5 minutes).
 PROMPT_CACHE = True
 PROMPT_CACHE_TTL = "5m"
 
-# Лимит токенов на всё время (вход + выход). 0 = без лимита.
-# Когда лимит достигнут, запросы к модели блокируются (кэш продолжает работать).
+# Token limit for all time (input + output). 0 = no limit.
+# When the limit is reached, model requests are blocked (the cache keeps working).
 TOKEN_LIMIT = 0
 
-# --- Помощники оператора ---
-# Тема обращения: служебная модель коротко пишет, о чём вопрос клиента («не подключается устройство»). Видна над ответом,
-# попадает в заголовок вкладки и в отчёт.
+# --- Operator helpers ---
+# Ticket topic: the service model briefly writes what the customer's question is about ("device won't connect"). Shown above the answer,
+# used in the tab title and in the report.
 TOPIC_ENABLED = True
-# Резервные копии: раз в сутки папка data/ и ваши тексты (rules, kb, examples, scripts) сохраняются в backups/.
+# Backups: once a day the data/ folder and your texts (rules, kb, examples, scripts) are saved to backups/.
 BACKUP_DIR = BASE_DIR / "backups"
 BACKUP_AUTO = True
-BACKUP_KEEP = 14            # сколько последних копий хранить
-# Предупреждение, когда на счёте OpenRouter (или в лимите ключа) осталось меньше этой суммы, $. 0 = не предупреждать.
+BACKUP_KEEP = 14            # how many latest backups to keep
+# Warning when the OpenRouter balance (or key limit) drops below this amount, $. 0 = no warning.
 BALANCE_WARN_USD = 1.0
-# «Оценить ответ»: из замечания оператора модель делает общее правило и добавляет его в rules/learned.md, если такого ещё нет.
-# False: правило только предлагается, добавляете вы сами в «Настройки → Правила и оценки».
+# "Rate answer": from the operator's remark the model builds a general rule and adds it to rules/learned.md if it is not there yet.
+# False: the rule is only suggested, you add it yourself under "Settings -> Rules and ratings".
 FEEDBACK_AUTO_RULES = True
 
-# Устаревшие ответы: после правки базы знаний сохранённые ответы, близкие к изменённым статьям (0..1), помечаются.
-# Выше = осторожнее (меньше отметок). Языковая модель при этом не вызывается.
+# Outdated answers: after a knowledge base edit, saved answers close to the changed articles (0..1) are flagged.
+# Higher = more careful (fewer flags). The language model is not called for this.
 STALE_THRESHOLD = 0.60
 
-# --- Кэш подтверждённых ответов ---
-CACHE_THRESHOLD = 85         # 0-100, насколько вопросы должны быть похожи
-# Поиск в кэше по смыслу (эмбеддинги): срабатывает, когда по буквам совпадения нет.
-# «chart is blank» найдёт сохранённый «my chart is not loading».
+# --- Cache of approved answers ---
+CACHE_THRESHOLD = 85         # 0-100, how similar questions must be
+# Semantic cache search (embeddings): kicks in when there is no match by letters.
+# "chart is blank" will find a saved "my chart is not loading".
 CACHE_SEMANTIC = True
-# Близость по смыслу от 0 до 1, начиная с которой ответ отдаётся прямо из кэша.
-# Выше = осторожнее (реже находит). Ниже = смелее (может отдать ответ на соседний вопрос,
-# например «как вывести» вместо «как пополнить»). Подобрать помогает tools/check_cache.py.
+# Semantic similarity from 0 to 1 from which an answer is served straight from the cache.
+# Higher = more careful (finds less often). Lower = bolder (may return the answer to a neighbouring question,
+# e.g. "how to withdraw" instead of "how to top up"). tools/check_cache.py helps to tune it.
 CACHE_SEMANTIC_THRESHOLD = 0.80
 ANSWERS_FILE = DATA_DIR / "answers.json"
 USAGE_FILE = DATA_DIR / "usage.json"
-HISTORY_FILE = DATA_DIR / "usage_history.jsonl"   # история запросов для графика затрат
+HISTORY_FILE = DATA_DIR / "usage_history.jsonl"   # request history for the cost chart
 
-# --- Примеры в промпте ---
-EXAMPLES_COUNT = 8           # сколько самых похожих примеров подставлять
+# --- Examples in the prompt ---
+EXAMPLES_COUNT = 8           # how many of the most similar examples to include
 
-# Сколько последних ответов окна видит модель, если в окне включён «контекст диалога».
+# How many latest window answers the model sees if "dialogue context" is on for the window.
 CONTEXT_ANSWERS = 3
 
-# Накопительное резюме ветки «Ответить»: каждая запись хранит сжатый пересказ всей цепочки до неё.
-# Сколько дней резюме живёт. Старше: удаляется из истории, ветка снова собирается по старым правилам.
+# Cumulative summary of the "Reply" branch: each entry stores a compressed retelling of the whole chain before it.
+# How many days a summary lives. Older ones are deleted from history and the branch is rebuilt the old way.
 BRANCH_SUMMARY_DAYS = 7
 
-TICKET_EXAMPLES = 3     # сколько самых похожих примеров тикетов отправлять модели
+TICKET_EXAMPLES = 3     # how many of the most similar ticket examples to send to the model
 
-# --- Поиск по базе знаний (эмбеддинги) ---
-# Вместо всей базы знаний модель получает только статьи и шаблоны, подходящие к вопросу.
-# Это в несколько раз сокращает расход токенов. False = отправлять всё целиком, как раньше.
+# --- Knowledge base search (embeddings) ---
+# Instead of the whole knowledge base the model gets only the articles and templates that fit the question.
+# This cuts token usage several times over. False = send everything, as before.
 KB_SEARCH = True
-KB_BUDGET = 14000            # сколько символов статей базы знаний класть в запрос
-KB_MIN_CHUNKS = 3            # но не меньше стольких статей
-SCRIPTS_TOP = 10             # сколько самых подходящих готовых шаблонов класть в запрос
-# Отсечка по близости к вопросу: в запрос идёт только то, что не сильно слабее лучшего совпадения.
-# 0.8 = «не хуже 80% от лучшего». Меньше токенов и меньше посторонних статей. 0 = отсечку выключить (как раньше).
-KB_RELATIVE = 0.8            # статьи базы знаний (не меньше KB_MIN_CHUNKS статей всё равно отправляется)
-SCRIPTS_RELATIVE = 0.85      # готовые шаблоны
-SCRIPTS_MIN = 3              # но не меньше стольких шаблонов
-SAVED_RELATIVE = 0.8         # похожие ответы из кэша
-# Если модель с урезанной базой ответила НЕ_ЗНАЮ, запрос повторяется со всей базой целиком.
+KB_BUDGET = 14000            # how many characters of knowledge base articles to put in the request
+KB_MIN_CHUNKS = 3            # but at least this many articles
+SCRIPTS_TOP = 10             # how many of the best matching ready templates to put in the request
+# Closeness cut-off: only what is not much weaker than the best match goes into the request.
+# 0.8 = "no worse than 80% of the best". Fewer tokens and fewer irrelevant articles. 0 = cut-off off (as before).
+KB_RELATIVE = 0.8            # knowledge base articles (at least KB_MIN_CHUNKS articles are sent anyway)
+SCRIPTS_RELATIVE = 0.85      # ready templates
+SCRIPTS_MIN = 3              # but at least this many templates
+SAVED_RELATIVE = 0.8         # similar answers from the cache
+# If the model with the trimmed knowledge base answered UNKNOWN_MARK, the request is repeated with the whole base.
 KB_FULL_RETRY = True
-# Сколько похожих ответов из кэша показывать модели (кроме точного попадания в кэш).
-# Так модель отвечает по сохранённому ответу, даже если вопрос задан другими словами.
+# How many similar cached answers to show the model (except an exact cache hit).
+# This way the model answers from a saved answer even if the question is worded differently.
 SAVED_TOP = 3
-SAVED_MIN_SCORE = 0.35       # ниже этой близости (0-1) сохранённый вопрос считается посторонним
-EMBED_MODEL = "qwen/qwen3-embedding-8b"   # модель эмбеддингов на OpenRouter
-EMBED_DIMS = 1024            # до скольких чисел укорачивать вектор
-EMBED_TEXT_MAX = 8000        # сколько символов статьи идёт в расчёт вектора
-KB_CHUNK_MAX = 5000          # статьи длиннее делятся на части
+SAVED_MIN_SCORE = 0.35       # below this closeness (0-1) a saved question is considered unrelated
+EMBED_MODEL = "qwen/qwen3-embedding-8b"   # embeddings model on OpenRouter
+EMBED_DIMS = 1024            # how many numbers to shorten the vector to
+EMBED_TEXT_MAX = 8000        # how many characters of an article go into the vector calculation
+KB_CHUNK_MAX = 5000          # longer articles are split into parts
 TICKET_TEMPERATURE = 0.4
 EMBED_QUERY_PREFIX = ("Instruct: Given a customer support question, retrieve help articles "
                       "and reply templates that answer it\nQuery: ")
 
-# --- Готовые шаблоны ответов (папка scripts/, выгрузки CSV из Notion) ---
-# Для Nestly берутся только шаблоны с этими статусами (черновики «Ideas» пропускаются).
+# --- Ready answer templates (scripts/ folder, CSV exports from Notion) ---
+# For Nestly only templates with these statuses are used (draft "Ideas" are skipped).
 SCRIPT_STATUSES = ("Accepted", "In progress")
 
 
-# --- Telegram-бот ---
-# Токен бота вписывается в «Настройках» сайта (или строкой TELEGRAM_BOT_TOKEN в .env).
-# Бот отвечает только этим Telegram ID, всех остальных полностью игнорирует.
-# Добавить человека: дописать его ID через запятую, например (8645725153, 123456789).
+# --- Telegram bot ---
+# The bot token is entered under "Settings" on the site (or as a TELEGRAM_BOT_TOKEN line in .env).
+# The bot answers only these Telegram IDs and completely ignores everyone else.
+# To add a person: append their ID separated by a comma, e.g. (8645725153, 123456789).
 TELEGRAM_ALLOWED_IDS = (8645725153,)
 
-# --- Сервер ---
-HOST = "127.0.0.1"           # только localhost
+# --- Server ---
+HOST = "127.0.0.1"           # localhost only
 PORT = 5050
 
-# Что должна ответить модель, если в базе знаний нет ответа.
-UNKNOWN_MARK = "НЕ_ЗНАЮ"
+# What the model must answer when the knowledge base has no answer.
+# Marker string kept in Russian on purpose: existing rules, saved data and detection rely on it.
+UNKNOWN_MARK = "NO_ANSWER"
 
 
-# --- добавлено обновлением 2026-11-18 ---
-ASSISTANT_MODEL = ""          # пусто = основная модель
-ASSISTANT_MAX_TOKENS = 1500   # максимальная длина ответа
+# --- added by the 2026-11-18 update ---
+ASSISTANT_MODEL = ""          # empty = main model
+ASSISTANT_MAX_TOKENS = 1500   # maximum answer length
 ASSISTANT_TEMPERATURE = 0.5
-ASSISTANT_CONTEXT_MESSAGES = 10   # сколько последних сообщений видит модель
+ASSISTANT_CONTEXT_MESSAGES = 10   # how many latest messages the model sees
 ASSISTANT_SUMMARY_EVERY = 8
-ASSISTANT_MESSAGE_MAX = 8000      # длиннее обрезается перед отправкой (символов)
+ASSISTANT_MESSAGE_MAX = 8000      # longer messages are truncated before sending (characters)
 ASSISTANT_MAX_CHATS = 30
-ASSISTANT_CODE_LOOKUP = True   # ассистент может просматривать код проекта (только чтение, по запросу)
-ASSISTANT_LOOKUPS = 3          # сколько раундов просмотра кода за один вопрос
-ASSISTANT_LOOKUP_CHARS = 16000 # сколько знаков кода всего отдаётся за один вопрос
+ASSISTANT_CODE_LOOKUP = True   # the assistant may browse the project code (read-only, on request)
+ASSISTANT_LOOKUPS = 3          # how many code browsing rounds per question
+ASSISTANT_LOOKUP_CHARS = 16000 # how many characters of code in total are provided per question

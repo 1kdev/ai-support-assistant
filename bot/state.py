@@ -1,4 +1,4 @@
-"""Состояние бота (data/telegram_bot.json): выбор режима и проекта в каждом чате, карточки ответов."""
+"""Bot state (data/telegram_bot.json): the chosen mode and project in each chat, answer cards."""
 import base64
 import html
 import json
@@ -39,7 +39,7 @@ def _save():
 
 
 def _chat(chat_id):
-    """Запомненный выбор этого чата: режим, проект, фильтры кэша."""
+    """The remembered choice of this chat: mode, project, cache filters."""
     with _lock:
         chat = _load()["chats"].setdefault(str(chat_id), {})
         chat.setdefault("mode", "chat")
