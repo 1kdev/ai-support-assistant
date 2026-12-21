@@ -137,6 +137,16 @@ SAVED_MIN_SCORE = 0.35       # below this closeness (0-1) a saved question is co
 EMBED_MODEL = "qwen/qwen3-embedding-8b"   # embeddings model on OpenRouter
 EMBED_DIMS = 1024            # how many numbers to shorten the vector to
 EMBED_TEXT_MAX = 8000        # how many characters of an article go into the vector calculation
+# Draft check by the model (when it is on in the settings). False: links, numbers, names and menu paths are compared with the sources by code,
+# and the model is called only if something is missing there, there is an operator note, or the client reports losses or complains.
+# True: every reply (one more large request).
+VERIFY_ALWAYS = False
+# Rules from ratings and the app guide: behaviour rules always go into the request, while facts, special cases and guide sections
+# are selected by the topic of the question. Without a limit the request grows with every rating.
+RULES_BUDGET = 5000          # characters of facts and special cases (behaviour rules come on top)
+RULES_LINKED_BUDGET = 2000   # plus: characters of rules close to the selected articles, because they correct those articles
+GUIDE_BUDGET = 4500          # characters of guide sections (but at least two sections); a shorter guide is sent whole
+EMBED_WAIT = 4.0             # how many seconds to wait for the question vector before falling back to word matching
 KB_CHUNK_MAX = 5000          # longer articles are split into parts
 TICKET_TEMPERATURE = 0.4
 EMBED_QUERY_PREFIX = ("Instruct: Given a customer support question, retrieve help articles "

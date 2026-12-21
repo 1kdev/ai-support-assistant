@@ -145,6 +145,36 @@ class ApiError(Exception):
         self.status = status
 
 
+def _full_parts(parts, main, verify, total):
+    """Input breakdown that adds up to the total: parts of the main request are rescaled from "characters / 4" to its real size,
+    the draft check and the other requests (goal, language, topic, search, retries) are shown separately."""
+    rough = sum(n for _, n in parts)
+    if not rough or not main:
+        return parts
+    out = [[name, round(n * main / rough)] for name, n in parts]
+    rest = total - main - verify
+    return out + ([[tr("Draft check"), verify]] if verify else []) + ([[tr("Service requests and retries"), rest]] if rest > 0 else [])
+
+
+def _why_verify(messages, answer, note, kind, approved=""):
+    """Does the model need to check the draft: the reason or an empty string. The check is a second request with the same sources,
+    so an ordinary reply is compared with them by code, and the model is called when there is something to doubt."""
+    if getattr(config, "VERIFY_ALWAYS", False):
+        return tr("on for every reply")
+    if note:
+        return tr("operator note")
+    if kind in ("loss", "complaint"):
+        return tr("loss or complaint")
+    texts = []
+    for m in messages:
+        c = m["content"]
+        texts.append(c if isinstance(c, str) else "\n".join(p.get("text", "") for p in c))
+    # earlier bad replies do not count as a source
+    seen = re.sub(r"OPERATOR FEEDBACK ON SIMILAR QUESTIONS:.*?(?=\n\nProject: )", "", "\n".join(texts), flags=re.S)
+    lost = checks.unsupported_facts(answer, seen, approved)
+    return tr("not in the sources: {list}", list=", ".join(lost[:3])) if lost else ""
+
+
 def _model_stream(messages, mode, session, stream, clock=None, web=False, think=False):
     """One request to the main model. A generator: yields ("delta", text), at the end returns (text, tokens).
 
@@ -347,6 +377,7 @@ def _answer_events(data, stream=True):
     t_prep = time.perf_counter() - t0                  # everything before the model request: language, screenshot, knowledge base search
     try:
         answer, tokens, used_model = yield from _model_stream(messages, mode, session, stream, clock, think=think)
+        main_input = tokens["prompt_tokens"]
         for extra in extra_tokens:                     # service requests (client goal, web search) are part of the answer cost
             tokens = {k: tokens[k] + (extra or {}).get(k, 0) for k in tokens}
         # The search may have missed the needed article. Then we ask once with a three times larger selection of articles (no closeness cut-off).
@@ -359,6 +390,7 @@ def _answer_events(data, stream=True):
             prompt_parts = (messages[0].get("meta") or {}).get("parts", [])
             answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think)
             tokens = {name: tokens[name] + again[name] for name in tokens}
+            main_input = again["prompt_tokens"]
         # the client keeps writing and the answer repeats the earlier advice in other words: we ask once for a new one, based on the current message
         if (history_pairs or reply_to) and config.UNKNOWN_MARK not in answer and getattr(config, "REPEAT_GUARD", True):
             prior = [a for _, a in history_pairs[-4:]] + ([reply_to["answer"]] if reply_to else [])
@@ -369,25 +401,33 @@ def _answer_events(data, stream=True):
                                                                   history=history_pairs, ranked=ranked or False, reply_to=reply_to, avoid=avoid, skip_titles=skip_titles, **ctx)
                 answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think)
                 tokens = {name: tokens[name] + again[name] for name in tokens}
+                main_input = again["prompt_tokens"]
         # Guard: the main model checks the answer and only flags remarks for the operator. The shown answer is not rewritten: rewriting spoiled good answers.
-        verdict = []
+        verdict, verify_input, verify_why = [], 0, ""
         if mode in ("chat", "email") and getattr(config, "VERIFY_ANSWERS", True) and config.UNKNOWN_MARK not in answer:
+            verify_why = _why_verify(messages, answer, note, ctx.get("kind", ""), prompt_builder.approved_text(group, project))
+        if verify_why:
             try:
                 sys_msg = messages[0]
                 kb_part = sys_msg["content"][sys_msg.get("cache_split", 0):] if isinstance(sys_msg.get("content"), str) else ""
-                guide = prompt_builder.app_guide(group)                 # the guide is in the constant part, the guard has to be given it separately
+                seen = sys_msg.get("meta") or {}
+                guide = seen.get("guide", "")                           # the whole guide is in the constant part, the guard has to be given it separately; selected sections are already in kb_part
                 if guide:
                     kb_part = "APP GUIDE (verified in the app):\n" + guide + "\n\n" + kb_part
                 limits = prompt_builder.for_group(prompt_builder.read_text(prompt_builder.RULES_DIR / "limits.md"), group)
                 mode_rules = prompt_builder.for_group(prompt_builder.read_text(prompt_builder.RULES_DIR / f"{mode}.md"), group)
+                rules_fixed, rules_topic = seen.get("rules") or ("", "")
+                # what is the same for all questions goes into the system part of the check: the provider takes it from its cache
+                if limits:                                              # without the operator's restrictions and templates the guard calls a template an invention
+                    rules_fixed += "\n\nRESTRICTIONS (operator-approved rules and ready templates; their wording, links, timeframes and steps are SUPPORTED, never report them):\n" + limits
                 if mode_rules:
-                    kb_part = "RESPONSE RULES (operator rules for this reply: contacts, links, phrasing; supported):\n" + mode_rules + "\n\n" + kb_part
-                if limits:                                              # the operator's restrictions and templates are also in the constant part: without them the guard calls a template an invention
-                    kb_part = "RESTRICTIONS (operator-approved rules and ready templates; their wording, links, timeframes and steps are SUPPORTED, never report them):\n" + limits + "\n\n" + kb_part
+                    rules_fixed += "\n\nRESPONSE RULES (operator rules for this reply: contacts, links, phrasing; supported):\n" + mode_rules
                 verdict, v_tokens = llm_client.verify_answer(
-                    answer, client_text, note, kb_part, prompt_builder.learned_rules(group, mode), ctx.get("kind", ""), bool(images), lang,
-                    template=prompt_builder.read_text(prompt_builder.RULES_DIR / f"email_{group}.md") if mode == "email" else "")
+                    answer, client_text, note, kb_part, rules_fixed, ctx.get("kind", ""), bool(images), lang,
+                    template=prompt_builder.read_text(prompt_builder.RULES_DIR / f"email_{group}.md") if mode == "email" else "",
+                    topic_rules=rules_topic)
                 tokens = {k: tokens[k] + v_tokens[k] for k in tokens}
+                verify_input = v_tokens["prompt_tokens"]
             except llm_client.LLMError as e:
                 app.logger.warning("Answer check failed: %s", e)
         # the chat length is outside the operator's range: we ask for one rewrite (models often write longer than asked)
@@ -478,6 +518,7 @@ def _answer_events(data, stream=True):
         tokens["prompt_tokens"] += search["prompt_tokens"]
         tokens["cost"] += search["cost"]
 
+    prompt_parts = _full_parts(prompt_parts, main_input, verify_input, tokens["prompt_tokens"])
     before = usage.summary()["cost_usd"]
     total = usage.add(**tokens)
     history.add(tokens, total["cost_usd"] - before, config.MODEL)   # history for the cost chart
@@ -496,6 +537,7 @@ def _answer_events(data, stream=True):
         "answer": answer,
         "unknown": config.UNKNOWN_MARK in answer,
         "verify": verdict,
+        "verify_why": verify_why,                          # why the model checked the draft; empty: comparison by code was enough
         "think": think,
         "kind": ctx.get("kind", ""),
         "topic": topic_name,

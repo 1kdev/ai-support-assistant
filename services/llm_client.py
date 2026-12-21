@@ -465,7 +465,7 @@ VERIFY_PROMPT = (
 )
 
 
-def verify_answer(answer, client_text, note, sources, rules, kind="", screenshot=False, language="", template=""):
+def verify_answer(answer, client_text, note, sources, rules, kind="", screenshot=False, language="", template="", topic_rules=""):
     """Guard: the main model checks the draft against the sources, rules and note. Returns (list of problems, tokens).
     The system part (instruction and rules) is the same for all questions of a group: it is cached and costs almost nothing."""
     system = VERIFY_PROMPT + (rules or "(none)")
@@ -474,6 +474,7 @@ def verify_answer(answer, client_text, note, sources, rules, kind="", screenshot
             f"Client message:\n{(client_text or '')[:1500]}\n\nOperator's note:\n{(note or '(none)')[:800]}\n\n"
             + (f"REQUIRED EMAIL TEMPLATE (its greeting, thanks and introduction, inquiry line, knowledge base link and closing phrase are mandatory "
                f"and correct in any language; never report them, never ask to remove or change them):\n{template[:1500]}\n\n" if template else "")
+            + (f"OPERATOR RULES AND FACTS ON THIS TOPIC (same force as the operator rules above; supported):\n{topic_rules}\n\n" if topic_rules else "")
             + f"SOURCES (knowledge base and templates the agent was given):\n{(sources or '')[:40000]}\n\nDRAFT REPLY:\n{answer}")
     text, tokens = ask([{"role": "system", "content": system, "cache_split": len(system)},
                         {"role": "user", "content": user}], max_tokens=500, temperature=0, session="verify")

@@ -167,7 +167,7 @@ The knowledge-base index is rebuilt automatically when files change.
 
 1. **Cache.** A similar saved reply is looked up first. If found, it is shown immediately and the model is not called.
 2. **Preparation.** The customer's language is detected, and a helper model briefly states their goal.
-3. **Search.** Knowledge-base chunks (embeddings and keywords) and matching templates are selected by the goal and the question.
+3. **Search.** Knowledge-base chunks (embeddings and keywords) and matching templates are selected by the goal and the question. Learned facts and app guide sections are selected the same way, so the request does not grow with every rating; behaviour rules are always sent.
 4. **Request.** The prompt parts go in this order:
    1. hard limits;
    2. role;
@@ -180,7 +180,7 @@ The knowledge-base index is rebuilt automatically when files change.
 
    The unchanging part comes first so the provider's prompt cache works.
 5. **Reply.** The model streams its answer. If the sources have no answer, it returns the `NO_ANSWER` marker and the operator writes the reply themselves.
-6. **Checks.** Filters clean the reply and shorten it to the chat limit when needed.
+6. **Checks.** Links, numbers, button names and menu paths in the draft are compared with the sources by code. The model rereads the draft only if something is missing there, there is an operator note, or the customer reports losses or complains. Filters then clean the reply and shorten it to the chat limit when needed.
 
 </details>
 

@@ -156,18 +156,19 @@ def _embed(texts, stats):
 
 def _embed_hedged(client, batch):
     """Requests the question vector with a safeguard. OpenRouter embeddings usually answer in 0.7-1 s, but sometimes a request hangs
-    for 12-22 seconds (measured). So: no answer within 1.2 s - a second identical request is sent in parallel, none within 3.5 s - a third;
-    the first successful one is used. We do not wait longer than 7 seconds: then the search falls back to word matching (prompt_builder.rank_knowledge)."""
+    for 12-22 seconds (measured). So: no answer within 1.2 s - a second identical request is sent in parallel, none within 2.5 s - a third;
+    the first successful one is used. We do not wait longer than EMBED_WAIT seconds: then the search falls back to word matching (prompt_builder.rank_knowledge)."""
     import time as _t
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
-    quick = client.with_options(timeout=7, max_retries=0)
+    limit = config.EMBED_WAIT
+    quick = client.with_options(timeout=limit, max_retries=0)
     call = lambda: quick.embeddings.create(model=config.EMBED_MODEL, input=batch, encoding_format="float")
     retryable = (openai.APITimeoutError, openai.APIConnectionError, openai.InternalServerError, openai.RateLimitError)
     pool = ThreadPoolExecutor(max_workers=3)
     start, pending, error = _t.monotonic(), [], None
     try:
         pending.append(pool.submit(call))
-        for checkpoint in (1.2, 3.5, 7.0):
+        for checkpoint in (limit * 0.3, limit * 0.625, limit):
             while pending:
                 done, _ = wait(pending, timeout=max(0.0, checkpoint - (_t.monotonic() - start)), return_when=FIRST_COMPLETED)
                 if not done:
@@ -179,11 +180,11 @@ def _embed_hedged(client, batch):
                     error = f.exception()
                     if not isinstance(error, retryable):
                         raise error                         # key, balance, etc.: a retry will not help
-            if checkpoint < 7.0:
+            if checkpoint < limit:
                 pending.append(pool.submit(call))           # safeguard: one more identical request
         if error is not None:
             raise error
-        raise SearchError("embeddings did not answer within 7 seconds")
+        raise SearchError(f"embeddings did not answer within {limit:g} s")
     finally:
         pool.shutdown(wait=False)                           # hung requests finish in the background, the answer does not wait for them
 
@@ -252,6 +253,28 @@ def _scores(query, keys, vectors):
                 _matrices.popitem(last=False)
     with np.errstate(all="ignore"):               # on macOS, Accelerate gives false warnings while the result is correct
         return (matrix @ np.asarray(query, dtype=np.float32)).tolist()
+
+
+def indexed(texts):
+    """Those of the texts whose vector is already computed (no network request)."""
+    with _lock:
+        known = _load_index()["vectors"]
+        return [t for t in texts if _key(t) in known]
+
+
+def indexed_scores(texts, others):
+    """For every text, its closeness to the most similar of `others`. Uses ready vectors only, no network: {text: score}."""
+    with _lock:
+        known = _load_index()["vectors"]
+        left = [(t, known[_key(t)]) for t in texts if _key(t) in known]
+        right = [known[_key(t)] for t in others if _key(t) in known]
+    if not left or not right:
+        return {}
+    if np is None:
+        return {t: max(sum(a * b for a, b in zip(v, r)) for r in right) for t, v in left}
+    with np.errstate(all="ignore"):
+        best = (np.asarray([v for _, v in left], dtype=np.float32) @ np.asarray(right, dtype=np.float32).T).max(axis=1)
+    return {t: float(s) for (t, _), s in zip(left, best)}
 
 
 def rank(question, texts):

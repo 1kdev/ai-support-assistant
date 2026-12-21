@@ -652,7 +652,7 @@ statToggle($("tokens"), statsText(r.tokens, r.seconds, fromCache, r.timing) + (r
     + (r.provider ? " · " + (r.model || "").split("/").pop() + " (" + r.provider + ")" : "")
     + (r.fallback ? " · " + t("the fallback model answered") : "")
     + (r.think ? " · " + t("with thinking") : "")
-    + (Array.isArray(r.verify) ? (r.verify.length ? " · " + t("check remarks (the reply was not changed): {list}", { list: r.verify.join(" | ") }) : " · " + t("reply check: no remarks")) : "")
+    + (Array.isArray(r.verify) ? (r.verify.length ? " · " + t("check remarks (the reply was not changed): {list}", { list: r.verify.join(" | ") }) : " · " + (r.verify_why ? t("checked by the model ({why}): no remarks", { why: r.verify_why }) : r.verify_why === "" ? t("compared without a model: links, numbers and names are in the sources") : t("reply check: no remarks"))) : "")
     + ((r.prompt_parts || []).length ? " · " + t("what the request consists of (≈ tokens): {list}", { list: r.prompt_parts.map((p) => p[0] + " " + fmt(p[1])).join(", ") }) : "")
     + (r.search_fallback ? " · " + t("WARNING: the knowledge base search failed ({reason}), articles were picked by words", { reason: r.search_fallback }) : "")
     + ({ rewritten: " · " + t("length: the reply was rewritten to fit the range"), rejected_size: " · " + t("length: the rewrite did not fit either, the original reply is kept"),
@@ -2059,7 +2059,7 @@ function buildSettingsForm() {
          fModel("FALLBACK_MODEL", "fallback", { allowEmpty: true, empty: t("Do not use"), emptyHint: t("If the main model fails, you will see an error.") })),
     card("brain", t("Model for \"Thinking\""), t("Answers when the \"Thinking\" button is pressed in the chat. You can choose a stronger model: it is more expensive but more accurate on difficult questions."),
          fModel("THINK_MODEL", "main", { allowEmpty: true, empty: t("Same as main"), emptyHint: t("The main model does the thinking.") })),
-    card("shield", t("Reply check before showing"), t("The main model rereads the draft: contradictions, facts not from the knowledge base, extra insertions, thanks for a screenshot, empathy and your note. If it finds errors, the reply is written again once. About +1-2 s and +$0.001."), fToggle("VERIFY_ANSWERS"), true),
+    card("shield", t("Reply check before showing"), t("Links, numbers, button names and menu paths are compared with the sources without a model. If something is missing there, there is your note, or the client reports losses or complains, the main model rereads the draft and leaves remarks (the reply is not changed). That is one more large request and about +1-2 s."), fToggle("VERIFY_ANSWERS"), true),
     card("eye", t("Model for screenshots"), t("Reads images from customers and retells them in text. Must understand images."), fModel("VISION_MODEL", "vision", {})),
     card("zap", t("Show the reply as it is being written"), t("The first words appear after a second while the model finishes the rest. The model's own speed does not change, but you do not have to wait blindly."), fToggle("STREAM"), true),
     card("layers", t("Request cache"), t("The constant part of the request (role and rules, about half of all tokens) is remembered by the provider: it is up to 90% cheaper and processed faster. Works for Claude and Qwen by a marker, for the others automatically."), fToggle("PROMPT_CACHE"), true),

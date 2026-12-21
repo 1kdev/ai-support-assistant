@@ -11,6 +11,7 @@ the variable part last:
 """
 import csv
 import re
+import threading
 import time
 
 from rapidfuzz import fuzz
@@ -627,15 +628,44 @@ def rank_knowledge(group, project, question, skip_saved=()):
     searchable = [c for c in chunks if not c["always"]]
     saved = [e for e in cache.list_entries(group=group) if e["id"] not in skip_saved]   # answers confirmed by the operator, chat and email
     texts = [c["text"] for c in searchable] + scripts + [e["question"] for e in saved]
+    base = len(texts)
+    # rules and guide sections are scored with the same question vector; those without a vector yet do not delay the answer
+    extra = _extra_texts(group)
+    ready = kb_search.indexed(extra)
+    if len(ready) < len(extra):
+        _warm_soon()
+    texts += ready
+    low = (question or "").lower()[:2000]
+    by_words = lambda items: [fuzz.token_set_ratio(low, t.lower()[:2500]) / 100 for t in items]
     try:
-        scores, stats = kb_search.rank(question, texts)      # it already has a safeguard against hung requests (up to 3 attempts within 7 s)
+        scores, stats = kb_search.rank(question, texts)      # it already has a safeguard against hung requests (up to 3 attempts within config.EMBED_WAIT)
     except kb_search.SearchError as e:
         # Previously, when the search failed, the WHOLE knowledge base and all templates went into the request (tens of thousands of tokens, and worse quality).
         # Now articles are selected by word matching: coarser than vectors, but the request size stays normal.
-        low = (question or "").lower()[:2000]
-        scores = [fuzz.token_set_ratio(low, t.lower()[:2500]) / 100 for t in texts]
+        scores = by_words(texts)
         stats = {"prompt_tokens": 0, "cost": 0.0, "fallback": str(e)[:140]}
-    return {"chunks": chunks, "scripts": scripts, "searchable": searchable, "saved": saved, "scores": scores, "stats": stats}
+    ranks = dict(zip(ready, scores[base:]))
+    if stats.get("fallback") or len(extra) - len(ready) > FEW_NEW:
+        # no question vector, or most rules have none (the first minutes after an update): all are compared by words, on one scale.
+        # Otherwise every "unscored" rule would go into the request
+        ranks = dict(zip(extra, by_words(extra)))
+    return {"chunks": chunks, "scripts": scripts, "searchable": searchable, "saved": saved, "scores": scores[:base], "stats": stats,
+            "extra": ranks, "coarse": len(ranks) == len(extra) and len(ready) < len(extra) or bool(stats.get("fallback"))}
+
+
+FEW_NEW = 5          # this many freshly added rules are sent without selection until their vectors are computed
+_warming = threading.Lock()
+
+
+def _warm_soon():
+    """Compute the missing vectors in the background (one run at a time)."""
+    def run():
+        try:
+            warm_index()
+        finally:
+            _warming.release()
+    if _warming.acquire(blocking=False):
+        threading.Thread(target=run, daemon=True).start()
 
 
 def warm_index():
@@ -644,6 +674,14 @@ def warm_index():
     if not config.KB_SEARCH:
         return
     seen = set()
+    for group in projects.GROUPS:
+        try:
+            texts = [t for t in _extra_texts(group) if t not in seen]
+            seen.update(texts)
+            if texts:
+                kb_search.vectors_for(texts)
+        except Exception:
+            continue
     for project in projects.PROJECTS:
         group = projects.group_of(project)
         try:
@@ -733,7 +771,8 @@ def select_knowledge(group, project, question, language="", ranked=None, wide=Fa
     for entry in similar:
         n = next((k for k, e in enumerate(saved) if e is entry), None)
         sources.append({"kind": "saved", "title": entry["question"][:110], "score": round(saved_scores[n] * 100) if n is not None else None})
-    return kb_text, scripts_text, stats, similar, sources
+    used_texts = [c["text"] for c in searchable if id(c) in picked] + [scripts[i] for i in best]
+    return kb_text, scripts_text, stats, similar, sources, used_texts
 
 
 def similar_saved_fuzzy(question, group, skip_saved=()):
@@ -798,6 +837,92 @@ LEARNED_FILE = RULES_DIR / "learned.md"
 LEARNED_LINE = re.compile(r"^\s*-\s*(?:\[(\w+):(\w+)\]\s*)?(\S.*?)\s*$")
 
 
+def _learned_items(group, mode=None):
+    """Rules of a group as a list of (text, topical). mode=None: rules of both modes.
+    topical=True: needed only by questions on its topic: a product fact (FACT) or a special case ("When a client asks...").
+    Behaviour rules and facts marked [all:...] are always sent."""
+    out = []
+    for line in read_text(LEARNED_FILE).split("\n"):
+        m = LEARNED_LINE.match(line)
+        if m and m.group(1) in (None, "all", group) and (mode is None or m.group(2) in (None, "all", mode)) \
+                and not _other_group_only(m.group(3), group):
+            text = m.group(3)
+            topical = text.startswith("When ") or (text.upper().startswith("FACT") and m.group(1) == group)
+            out.append((text, topical))
+    return out
+
+
+def select_rules(group, mode, ranked, wide=False, articles=()):
+    """Rules for the request: (constant, topical), each a bulleted list.
+
+    Constant ones (behaviour rules) are always sent and do not depend on the question. Topical ones: facts and special cases
+    closest to the question (up to RULES_BUDGET characters) and to the selected articles (up to RULES_LINKED_BUDGET): a rule often
+    corrects an article, so an article must not be sent without its correction.
+    Without a search result (ranked is empty) all rules are sent. A freshly added rule without a vector is always sent:
+    it must not silently disappear."""
+    items = _learned_items(group, mode)
+    always = list(dict.fromkeys(t for t, topical in items if not topical))      # dict.fromkeys: duplicates are sent once
+    topical = list(dict.fromkeys(t for t, topical in items if topical))
+    if ranked and "extra" in ranked:
+        scores = ranked["extra"]
+        # word matching is coarser than vectors, and the retry after UNKNOWN_MARK searches wider: take more
+        budget = config.RULES_BUDGET * (1.5 if wide or ranked.get("coarse") else 1)
+        known = [t for t in topical if t in scores]
+        picked = _fill(known, scores, budget)
+        linked = kb_search.indexed_scores(known, list(articles))
+        picked |= _fill([t for t in linked if t not in picked], linked, config.RULES_LINKED_BUDGET)
+        topical = [t for t in topical if t in picked or t not in scores]
+    return "\n".join("- " + t for t in always), "\n".join("- " + t for t in topical)
+
+
+def _fill(texts, scores, budget):
+    """The best-scored texts until the character budget runs out."""
+    picked, size = set(), 0
+    for text in sorted(texts, key=lambda t: -scores[t]):
+        if size + len(text) > budget:
+            break
+        picked.add(text)
+        size += len(text)
+    return picked
+
+
+def _guide_parts(group):
+    """The app guide: (introduction, ["## ..." sections])."""
+    parts = re.split(r"(?m)^(?=## )", app_guide(group))
+    return parts[0].strip(), [p.strip() for p in parts[1:] if p.strip()]
+
+
+def select_guide(group, ranked, wide=False):
+    """Guide sections close to the question (up to GUIDE_BUDGET characters, at least two) with the introduction and a list of the rest.
+    None: nothing to select (a short guide, no sections or no search result), the whole guide stays in the constant part."""
+    intro, parts = _guide_parts(group)
+    if not parts or not ranked or "extra" not in ranked or len(app_guide(group)) <= config.GUIDE_BUDGET:
+        return None
+    scores = ranked["extra"]
+    budget = config.GUIDE_BUDGET * (1.5 if wide else 1)
+    picked, size = set(), 0
+    for i in sorted(range(len(parts)), key=lambda i: -scores.get(parts[i], 1.0)):
+        if len(picked) >= 2 and size + len(parts[i]) > budget:
+            break
+        picked.add(i)
+        size += len(parts[i])
+    rest = [p.split("\n", 1)[0][3:].strip() for i, p in enumerate(parts) if i not in picked]
+    note = ["Other sections exist but are not included here: " + "; ".join(rest) + "."] if rest else []
+    return "\n\n".join([intro] + [p for i, p in enumerate(parts) if i in picked] + note)
+
+
+def approved_text(group, project):
+    """Everything the operator approved for this group: base, guide, rules, templates. Only for comparing links and names by code, it is not sent to the model."""
+    files = [read_text(RULES_DIR / f) for f in ("role.md", "limits.md", "chat.md", "email.md", f"email_{group}.md")]
+    return "\n".join([kb_full_text(group), app_guide(group), "\n".join(t for t, _ in _learned_items(group))]
+                     + [for_group(f, group) for f in files] + script_blocks(group, project))
+
+
+def _extra_texts(group):
+    """Texts of topical rules and guide sections: scored by the same search as the articles."""
+    return list(dict.fromkeys([t for t, topical in _learned_items(group) if topical] + _guide_parts(group)[1]))
+
+
 def learned_rules(group, mode):
     """Rules from "Rate answer" (rules/learned.md) for this group and mode: a bulleted list or an empty string."""
     out = []
@@ -814,7 +939,12 @@ def app_guide(group):
     return read_text(RULES_DIR / f"app_{group}.md")
 
 
-def build_system_parts(mode, group, project, knowledge=None, language="", screenshot=False, with_learned=True, split_volatile=False):
+GUIDE_TITLE = ("APP GUIDE (place 3 in the PRIORITY ORDER, same as FACT lines: verified by our team in the app, one interface for all plans. "
+               "Use it to tell the client where to tap and how a feature works, in chat and in email. If the knowledge base, a template or a "
+               "verified answer describes a screen, button or step differently, follow this guide)")
+
+
+def build_system_parts(mode, group, project, knowledge=None, language="", screenshot=False, with_learned=True, split_volatile=False, guide=None):
     """The system part in two pieces (constant, changing).
 
     The constant one is the same in all requests of this group and mode: hard limits, role, rules, length, email template.
@@ -825,13 +955,14 @@ def build_system_parts(mode, group, project, knowledge=None, language="", screen
 
     knowledge: (knowledge-base text, templates text) from select_knowledge.
     Without it the whole knowledge base and all templates of the project are used.
+    guide: guide sections selected for the question, they go into the changing part. None: the whole guide in the constant part.
     """
     role, geo = split_geography(for_group(read_text(RULES_DIR / "role.md"), group))
     static = [
         ("ROLE AND TONE", role),
         ("RESTRICTIONS", for_group(read_text(RULES_DIR / "limits.md"), group)),
         ("RESPONSE RULES", read_text(RULES_DIR / f"{mode}.md")),
-        ("APP GUIDE (place 3 in the PRIORITY ORDER, same as FACT lines: verified by our team in the app, one interface for all plans. Use it to tell the client where to tap and how a feature works, in chat and in email. If the knowledge base, a template or a verified answer describes a screen, button or step differently, follow this guide)", app_guide(group)),
+        (GUIDE_TITLE, app_guide(group) if guide is None else ""),
     ]
     learned = learned_rules(group, mode) if with_learned else ""      # in the model request the rules go at the very end (build_messages), here only for analysing comments
     if learned:
@@ -861,7 +992,7 @@ def build_system_parts(mode, group, project, knowledge=None, language="", screen
         if template and language != "English":
             parts.append(f"The email template above is an English sample. Write the email in {language}: translate the greeting, "
                          f"the introduction, the closing and every fixed phrase. Keep the name Alex, product names and links.")
-    sections = []
+    sections = [(GUIDE_TITLE, guide or "")]
     if knowledge:
         kb_text, scripts_text = knowledge
     else:
@@ -983,10 +1114,16 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
         history = [] if branch_summary else [(q[:180], a[:180]) for q, a in excerpts]
     if not language:                         # no language was passed (or it was not detected): a safety net by words, without a model request
         language = guess_language(question)[0]
+    if ranked is None and not full:
+        ranked = rank_knowledge(group, project, query) or False
+    picked_by = None if full else ranked
+    guide = select_guide(group, picked_by, wide)
     found = None if full else select_knowledge(group, project, query, language, ranked=ranked, wide=wide, skip_titles=skip_titles)
+    rules_fixed, rules_topic = select_rules(group, mode, picked_by, wide, found[5] if found else ())
+    rules_now = "\n".join(r for r in (rules_fixed, rules_topic) if r)
     fixed, changing, volatile = build_system_parts(mode, group, project, found[:2] if found else None, language,
                                                    screenshot=bool(images) or "Screenshot content" in question, with_learned=False,
-                                                   split_volatile=True)
+                                                   split_volatile=True, guide=guide)
     # The system message keeps only the constant part: role, limits, rules. The knowledge base, templates and language (what changes
     # from question to question) go at the start of the user message. This way the provider caches the whole constant part and reads it for every question;
     # previously the cache marker applied to the whole system message, and because the knowledge base differed, the cache never matched.
@@ -1120,10 +1257,9 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
         user_parts.append("WHAT THE CLIENT WANTS NOW (worked out from the conversation and the message they reply to): " + goal +
                           "\nAnswer exactly this, completely and concretely. Use the knowledge base, saved answers and examples only where they "
                           "are about this goal; ignore ones about other topics even if they name the same device or app.")
-    learned_now = learned_rules(group, mode)
-    if learned_now:
+    if rules_now:
         # operator rules after the knowledge base (otherwise a long base "overrides" them), but before the question, the note and the opening instruction
-        user_parts.append(LEARNED_INTRO + learned_now)
+        user_parts.append(LEARNED_INTRO + rules_now)
     user_parts.append(f"Client question (written in {language}):\n{question}" if language
                       else f"Client question:\n{question}")
     if note:                                 # operator note: after the client question
@@ -1160,7 +1296,8 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
     if found:
         sizes[tr("Knowledge base (found articles)")] = len(found[0] or "")
         sizes[tr("Ready templates")] = len(found[1] or "")
-        sizes[tr("Other in the system part")] = max(0, len(changing) - len(found[0] or "") - len(found[1] or ""))
+        sizes[tr("App guide (found sections)")] = len(guide or "")
+        sizes[tr("Other in the system part")] = max(0, len(changing) - len(found[0] or "") - len(found[1] or "") - len(guide or ""))
     else:
         sizes[tr("Whole knowledge base and templates")] = len(changing)
     labels = (("Operator-verified answers", tr("Saved answers")), ("Examples of good answers", tr("Examples of good answers")),
@@ -1172,13 +1309,13 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
         sizes[label] = sizes.get(label, 0) + len(part)
     parts = sorted(([name, round(n / 4)] for name, n in sizes.items() if n), key=lambda x: -x[1])
     sources = list(found[4]) if found else [{"kind": "full", "title": tr("Whole knowledge base and all templates (search was not used)")}]
-    learned = learned_rules(group, mode)
-    if learned:
-        sources.append({"kind": "rules", "title": tr("Rules from your ratings and edits: ") + str(len(learned.split("\n")))})
+    if rules_now:
+        sources.append({"kind": "rules", "title": tr("Rules from your ratings and edits: ") + f"{len(rules_now.splitlines())} / {len(_learned_items(group, mode))}"})
     messages = [
         # cache_split: where the constant part ends (llm_client puts the request cache marker there and removes this note);
-        # meta: service data for the interface (sources), it does not go out
-        {"role": "system", "content": system_text, "cache_split": len(fixed), "meta": {"sources": sources, "parts": parts}},
+        # meta: service data (sources for the interface; the rules and guide the model saw, for the draft check), it does not go out
+        {"role": "system", "content": system_text, "cache_split": len(fixed), "meta": {"sources": sources, "parts": parts, "rules": (rules_fixed, rules_topic),
+                                                                                             "guide": app_guide(group) if guide is None else ""}},
         {"role": "user", "content": content},
     ]
 

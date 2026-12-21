@@ -423,3 +423,47 @@ def fit_points(text, high):
 
 
 fit_points = _keep_links(fit_points)
+
+
+# ---------- comparing facts without a model ----------
+_URL = re.compile(r"(?:https?://|www\.)[^\s<>\"'()]+|[\w.+-]+@[\w-]+\.[\w.-]+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|io|ai|org|id)\b(?:/[^\s<>\"'()]*)?", re.I)
+_QUOTED = re.compile(r'"([^"\n]{2,60})"')
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_PATH = re.compile(r"[^\n.;:!?]*\s>\s[^\n.;:!?]*")
+
+
+def _plain(text):
+    text = (text or "").lower().translate(str.maketrans({"“": '"', "”": '"', "«": '"', "»": '"', "’": "'", "‘": "'", "→": ">", "›": ">"}))
+    return re.sub(r"[ \t]+", " ", text)
+
+
+def unsupported_facts(answer, seen, approved=""):
+    """Specifics in the reply that are absent from the text the model saw (seen): links, numbers together with the next word,
+    quoted names, "A > B" menu paths. Links and names are also looked up in the whole approved base (approved): they are real
+    even if their article was not selected. Numbers only in `seen`: in another article the same number means something else.
+    An empty list means everything was found. It does not prove the reply is right, but it shows where the model could have invented
+    something; such replies are checked by a separate request."""
+    text, source = _plain(answer), _plain(seen)
+    known = source + "\n" + _plain(approved)
+    out = []
+    for m in _URL.finditer(text):
+        link = re.sub(r"^(?:https?://)?(?:www\.)?", "", m.group(0)).rstrip("/.,")
+        if link not in known:
+            out.append(m.group(0))
+    text = _URL.sub(" ", text)
+    out += [q for q in (m.group(1).strip(" .,!?:") for m in _QUOTED.finditer(text)) if q and q not in known]
+    for m in _PATH.finditer(text):
+        steps = m.group(0).split(">")
+        middle = [s.strip(' "\'*,') for s in steps[1:-1]]
+        last = " ".join(re.findall(r"[^\W_]+", steps[-1])[:1])        # ordinary text may follow the last step
+        out += [s for s in middle + [last] if s and s not in known]
+    text = re.sub(r"(?m)^\s*\d{1,2}[.)]\s", " ", text)               # list item numbers
+    for m in _NUMBER.finditer(text):
+        number = m.group(0)
+        spots = [s.end() for s in re.finditer(r"(?<![\d.,])" + re.escape(number) + r"(?![\d]|[.,]\d)", source)]
+        word = re.match(r"[\s-]*([a-z]{3,})", text[m.end():])          # "5 minutes": the source must have "minute" near 5
+        if word:
+            spots = [s for s in spots if word.group(1)[:4] in source[s:s + 30]]
+        if not spots:
+            out.append((number + " " + (word.group(1) if word else "")).strip())
+    return list(dict.fromkeys(out))
