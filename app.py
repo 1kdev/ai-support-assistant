@@ -1229,6 +1229,13 @@ def api_cache_add():
     return jsonify({"entry": entry})
 
 
+@app.post("/api/cache/question")
+def api_cache_question():
+    """A question from the history without the operator's note: only the client's text may go into the cache."""
+    data = request.get_json(silent=True) or {}
+    return jsonify({"question": prompt_builder.split_operator_note(str(data.get("question") or ""))[0]})
+
+
 @app.put("/api/cache/<entry_id>")
 def api_cache_update(entry_id):
     data = request.get_json(silent=True) or {}

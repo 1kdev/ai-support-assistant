@@ -950,6 +950,24 @@ async function lgDeleteTab(c) {
   } catch (e) { showError(e.message); }
 }
 
+// saves an older reply from the history to the cache. The history keeps the question together with the operator's note, the server cuts it off
+async function lgSaveCache(mode, e, btn) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    let q = (await api("POST", "/api/cache/question", { question: e.question || "" })).question;
+    if (e.images || e.reply || !q.trim()) {              // without the screenshot or the earlier message the question may be unclear: let the operator refine it
+      q = prompt(e.reply ? t("Question for the cache. Without the earlier messages it may be too general, please refine it:")
+                         : t("Question for the cache. Without the screenshot it may be too general, please refine it:"), q);
+      if (!q || !q.trim()) return;
+    }
+    await api("POST", "/api/cache", { mode, project: e.project, question: q.trim(), answer: e.answer });
+    btn.dataset.ic = "check"; setTimeout(() => { btn.dataset.ic = "bookmark"; }, 1500);
+    toast(t("Reply saved to the cache ({project})", { project: e.project }), { kind: "ok", icon: "database", target: { view: "cache" } });
+  } catch (err) { toast(err.message, { kind: "err" }); }
+  finally { btn.disabled = false; }
+}
+
 function lgEntry(e) {
   const box = el("div", "lg-entry");
   box.dataset.entryId = e.id;
@@ -982,6 +1000,11 @@ function lgEntry(e) {
     down.onclick = () => thumb(ctx, "down", up, down, done);
     thumbPaint(up, down, e.score);
     tools.append(up, down);
+    if (e.source !== "cache") {                          // a reply from the cache is already there
+      const save = mk("bookmark", t("Save to cache: next time this question gets this answer immediately, without the model and without spending tokens"));
+      save.onclick = () => lgSaveCache(ctx.mode, e, save);
+      tools.append(save);
+    }
   }
   const del = mk("trash", t("Delete this message and reply from the window and the dialog context"));
   del.onclick = () => lgDeleteEntry(state.mode, lg[state.mode] ? lg[state.mode].current : "", e.id);

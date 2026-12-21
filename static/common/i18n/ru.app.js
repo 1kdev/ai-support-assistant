@@ -86,6 +86,8 @@ Object.assign(window.I18N.ru, {
   "Question for the cache (you can edit it):": "Вопрос для кэша (можно поправить):",
   "Saved to cache": "Сохранено в кэш",
   "Reply saved to the cache ({project})": "Ответ сохранён в кэш ({project})",
+  "Question for the cache. Without the earlier messages it may be too general, please refine it:": "Вопрос для кэша. Без прошлой переписки он может быть слишком общим, уточните его:",
+  "Question for the cache. Without the screenshot it may be too general, please refine it:": "Вопрос для кэша. Без скриншота он может быть слишком общим, уточните его:",
   "A request is still running in this window. Wait for the reply.": "В этом окне ещё идёт запрос. Дождитесь ответа.",
   "Delete this message and reply? They will also disappear from the dialog context.": "Удалить это сообщение и ответ? Из контекста диалога они тоже исчезнут.",
   "empty": "пусто",
