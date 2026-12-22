@@ -454,6 +454,11 @@ def email_follows_template(answer, group):
     return len(paras[0]) <= 40 and any(n.lower() in head for n in checks.NAME_FORMS)
 
 
+def _count_items(text):
+    from support import checks           # checks imports this module, so it is imported here
+    return checks.count_items((text or "").split("\n\nScreenshot content")[0])     # a list on the screenshot is not a list of questions
+
+
 def ensure_email_template(answer, project, group, language, question):
     """The model sometimes inserts a piece of a template answer (steps, text for support) into the email without a greeting and introduction. Then the email
     is rebuilt by the template with a separate request: fixed phrases in the client's language, the found text as the main part.
@@ -472,7 +477,7 @@ def ensure_email_template(answer, project, group, language, question):
                                           f"translate all fixed phrases including the greeting, keep only the link and \"{project}\" unchanged; the introduction ALWAYS contains the agent name Alex, written in the client's alphabet (Arabic أليكس, Russian Алекс, Hindi एलेक्स; Latin-script languages keep Alex). Separate sections with a blank line. "
                                           f"Nothing after the closing phrase.\n\nCLIENT MESSAGE:\n{question[:600]}\n\nMAIN BODY (use its facts, steps and links in full, "
                                           f"do not invent anything, drop any greeting or closing it already has):\n{answer}"}],
-            max_tokens=answer_tokens("email"), temperature=0)
+            max_tokens=answer_tokens("email", _count_items(question)), temperature=0)
     except llm_client.LLMError:
         return answer, None
     out = strip_markdown(out).strip()
@@ -827,10 +832,11 @@ def _length(mode):
     return LENGTH_RULES.get(mode, {}).get(name)
 
 
-def answer_tokens(mode):
-    """How many tokens to give the model for an answer in this mode (long answers need a larger reserve)."""
+def answer_tokens(mode, items=0):
+    """How many tokens to give the model for an answer in this mode. items: how many numbered questions the client asked."""
     rule = _length(mode)
-    return max(config.MAX_ANSWER_TOKENS, rule[1] if rule else 0, 1600)      # reserve: an answer to 4-5 questions must not be cut off
+    base = max(config.MAX_ANSWER_TOKENS, rule[1] if rule else 0, 1600)      # reserve: an answer to 4-5 questions must not be cut off
+    return min(6000, base + (items - 3) * 200) if items > 3 else base
 
 
 LEARNED_FILE = RULES_DIR / "learned.md"
@@ -1272,6 +1278,12 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
         user_parts.append("REPLY LENGTH (strict): " + _length(mode)[0])
         if mode == "chat":
             user_parts.append("CHAT WINDOW LIMIT: the whole reply must be at most 950 characters including spaces and links. Never go over it.")
+        n_items = _count_items(question)
+        if n_items >= 2:
+            user_parts.append(f"NUMBERED QUESTIONS: the client numbered {n_items} questions. The main body MUST contain exactly {n_items} numbered answers, "
+                              f"\"1.\" to \"{n_items}.\", in the client's order, each on its own line with at least one full sentence. This overrides the sentence limit above: "
+                              f"keep each answer short (1 to 2 sentences) so all {n_items} fit. Never skip a number and never write a bare number. "
+                              f"If the knowledge base has no fact for one of the questions, say in one plain sentence what is known, without inventing or promising anything.")
         user_parts.append("SEVERAL QUESTIONS: if the client asks several questions or lists several points, answer EVERY one of them separately and concretely, numbered in the client's order, even if that goes over the length limit. Never replace them with one general sentence such as \"contact support\".")
     if fix:                                  # the guard found errors in the draft: rewrite, fixing exactly those
         draft, problems = fix

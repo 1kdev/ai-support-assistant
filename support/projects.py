@@ -41,6 +41,8 @@ def parse(text):
         data = json.loads(text)
     except json.JSONDecodeError as e:
         raise ProjectsError(tr("JSON error, line {line}: {msg}", line=e.lineno, msg=e.msg)) from None
+    if not isinstance(data, dict):         # a list or a number is valid JSON too: the clear error about "groups" below
+        data = {}
     groups, items = data.get("groups"), data.get("projects")
     if not isinstance(groups, dict) or not groups:
         raise ProjectsError(tr("A \"groups\" section with at least one group is required."))

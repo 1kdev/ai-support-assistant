@@ -3816,7 +3816,7 @@ async function loadBackupPane() {
   let d;
   try { d = await api("GET", "/api/backups"); } catch (e) { body.replaceChildren(el("div", "notice err", e.message)); return; }
   body.replaceChildren();
-  const make = psec(t("Backup copies"), t("A backup contains the data (answer cache, window history, settings) and your texts: rules, kb, examples, scripts. Keys from .env are never copied. The backups are kept in the backups folder next to the project."));
+  const make = psec(t("Backup copies"), t("A backup contains the data (answer cache, window history, settings) and your texts: rules, kb, examples, scripts, projects.json. Keys from .env are never copied. The backups are kept in the backups folder next to the project."));
   make.append(pbtn(t("Create a backup now"), "archive", async (e) => {
     const b = e.currentTarget; b.disabled = true;
     try { const r = await api("POST", "/api/backups", {}); toast(t("Backup created: ") + r.backup.files + t(" files, ") + kb(r.backup.size), { kind: "ok", target: { settings: "backup" } }); loadBackupPane(); }

@@ -1,5 +1,5 @@
 """Backups. The archive contains the data/ folder (answer cache, window history, settings) and your texts:
-rules/, kb/, examples/, scripts/. Keys (.env) are never copied. The search index and the model list are not copied:
+rules/, kb/, examples/, scripts/ and projects.json. Keys (.env) are never copied. The search index and the model list are not copied:
 they are rebuilt automatically.
 
 Backups live in backups/ (config.BACKUP_DIR). Once a day a backup is made automatically (config.BACKUP_AUTO) and the latest
@@ -17,6 +17,7 @@ import config
 from services.i18n import tr
 
 FOLDERS = ("data", "rules", "kb", "examples", "scripts")
+FILES = ("projects.json",)            # single files from the project root
 SKIP = {"data/kb_index.json", "data/models_cache.json"}
 NAME_RE = re.compile(r"^backup-\d{8}-\d{6}(?:-[a-z]+)?\.zip$")
 _lock = threading.Lock()
@@ -42,6 +43,21 @@ def _files():
             rel = path.relative_to(config.BASE_DIR).as_posix()
             if path.is_file() and rel not in SKIP and not path.name.endswith(".tmp") and "__pycache__" not in rel and path.name != ".DS_Store" and path.name not in _AUTH_DB_NAMES:
                 yield path, rel
+    for rel in FILES:
+        if (config.BASE_DIR / rel).is_file():
+            yield config.BASE_DIR / rel, rel
+
+
+def _valid(rel, data):
+    """A damaged projects.json from a backup must not replace the working one: without it the site does not start."""
+    if rel != "projects.json":
+        return True
+    from support import projects
+    try:
+        projects.parse(data.decode("utf-8"))
+        return True
+    except ValueError:                   # ProjectsError and a wrong encoding
+        return False
 
 
 def create(tag="manual"):
@@ -112,15 +128,18 @@ def restore(name):
             if info.is_dir() or rel == "backup.json":
                 continue
             parts = rel.split("/")
-            if parts[0] not in FOLDERS or ".." in parts or rel.startswith("/") or rel in SKIP or parts[-1] in _AUTH_DB_NAMES:
+            if (rel not in FILES and parts[0] not in FOLDERS) or ".." in parts or rel.startswith("/") or rel in SKIP or parts[-1] in _AUTH_DB_NAMES:
                 continue
             target = (config.BASE_DIR / rel).resolve()
             if not str(target).startswith(str(config.BASE_DIR.resolve()) + os.sep):
                 continue
+            data = z.read(info)
+            if not _valid(rel, data):
+                continue
             target.parent.mkdir(parents=True, exist_ok=True)
             tmp = str(target) + ".tmp"
-            with z.open(info) as src, open(tmp, "wb") as dst:
-                dst.write(src.read())
+            with open(tmp, "wb") as dst:
+                dst.write(data)
             os.replace(tmp, target)
             restored += 1
     return {"restored": restored, "safety": safety["name"]}

@@ -312,9 +312,34 @@ _HEDGE = re.compile(
     r")[^.!?\n]*[.!?]?", re.I)
 
 
+# A list item that lost its whole text: "2." or "-"
+_BARE_ITEM = re.compile(r"^\s*(?:\d{1,3}\s*[.):]|[-•])\s*$")
+
+
+def _keep_numbered(filter_fn, answer):
+    """Applies a filter line by line. If only a bare "2." would remain of a list item, that item stays as it was."""
+    out = []
+    for line in (answer or "").split("\n"):
+        new = filter_fn(line)
+        out.append(line if _BARE_ITEM.match(new or "") and not _BARE_ITEM.match(line) else new)
+    return "\n".join(out)
+
+
+def count_items(text):
+    """How many numbered questions ("1.", "2)") the client's text has; 0 if it is not a numbered list."""
+    nums = [int(m.group(1)) for m in re.finditer(r"(?m)^\s*(\d{1,2})\s*[.)]\s*\S", text or "")]
+    return max(nums) if nums and 1 in nums and max(nums) <= 40 else 0
+
+
+def missing_items(answer, total):
+    """Numbers from 1 to total that have no text in the answer (no "N." line, or nothing after the number)."""
+    have = {int(m.group(1)) for m in re.finditer(r"(?m)^[ \t]*(\d{1,2})[ \t]*[.)][ \t]*\S{2,}", answer or "")}
+    return [n for n in range(1, total + 1) if n not in have]
+
+
 def strip_hedge(answer):
     """Chat: removes phrases like 'I cannot confirm from the sources', 'I have no information' (English). Leaves the text alone if too little would remain."""
-    new = _HEDGE.sub("", answer or "")
+    new = _keep_numbered(lambda line: _HEDGE.sub("", line), answer)
     new = re.sub(r"[ \t]{2,}", " ", new)
     new = re.sub(r"\n{3,}", "\n\n", new).strip()
     return new if len(new) >= 40 and len(new) >= 0.3 * len((answer or "").strip()) else answer
@@ -344,6 +369,15 @@ def _lang_key(language):
 
 def localize_email(answer, language):
     """The first line of the email (the greeting) and the name Alex are translated into the client language if the model left them in English."""
+    low = (language or "").lower()
+    if "latin letters" in low or "hinglish" in low:      # Hindi in Latin letters: no Devanagari in the greeting and the name
+        paras = answer.split("\n\n")
+        if paras and re.fullmatch(r"\s*(?:hello|hi|dear\s+\w+|greetings|नमस्ते|नमस्कार)\s*[,!.،]?\s*", paras[0], re.I):
+            paras[0] = "Namaste,"
+        for i in range(min(3, len(paras))):
+            for name in (EMAIL_NAME["hindi"], "अलेक्स", "ऐलेक्स"):
+                paras[i] = paras[i].replace(name, "Alex")
+        return "\n\n".join(paras)
     k = _lang_key(language)
     if not k or "english" in (language or "").lower():
         return answer
@@ -367,7 +401,7 @@ _HANDOFF = re.compile(
 
 def strip_handoff(answer):
     """Cuts sentences about handing the question over to developers; if the whole answer is like that, leaves it as is."""
-    text = _HANDOFF.sub("", answer)
+    text = _keep_numbered(lambda line: _HANDOFF.sub("", line), answer)
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"(?m)^[ \t]+|[ \t]+$", "", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()

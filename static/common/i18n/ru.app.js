@@ -711,7 +711,7 @@ Object.assign(window.I18N.ru, {
   " files, ": " файлов, ",
   "Backup created: ": "Копия создана: ",
   "Create a backup now": "Создать копию сейчас",
-  "A backup contains the data (answer cache, window history, settings) and your texts: rules, kb, examples, scripts. Keys from .env are never copied. The backups are kept in the backups folder next to the project.": "В копию попадают данные (кэш ответов, история окон, настройки) и ваши тексты: rules, kb, examples, scripts. Ключи из .env не копируются никогда. Лежат копии в папке backups рядом с проектом.",
+  "A backup contains the data (answer cache, window history, settings) and your texts: rules, kb, examples, scripts, projects.json. Keys from .env are never copied. The backups are kept in the backups folder next to the project.": "В копию попадают данные (кэш ответов, история окон, настройки) и ваши тексты: rules, kb, examples, scripts, projects.json. Ключи из .env не копируются никогда. Лежат копии в папке backups рядом с проектом.",
   "Close without an answer": "Закрыть без ответа",
   "Answer saved to the cache": "Ответ сохранён в кэш",
   "Save to cache": "Сохранить в кэш",

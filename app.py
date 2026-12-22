@@ -175,7 +175,7 @@ def _why_verify(messages, answer, note, kind, approved=""):
     return tr("not in the sources: {list}", list=", ".join(lost[:3])) if lost else ""
 
 
-def _model_stream(messages, mode, session, stream, clock=None, web=False, think=False):
+def _model_stream(messages, mode, session, stream, clock=None, web=False, think=False, items=0):
     """One request to the main model. A generator: yields ("delta", text), at the end returns (text, tokens).
 
     The first characters are held back until it is clear that the model did not answer UNKNOWN_MARK: such an answer
@@ -185,7 +185,7 @@ def _model_stream(messages, mode, session, stream, clock=None, web=False, think=
     mark, held, state = config.UNKNOWN_MARK, "", None      # state: None = not clear yet, True = UNKNOWN_MARK, False = a normal answer
     end = None
     model = (getattr(config, "THINK_MODEL", "") or None) if think else None      # "Thinking": the answer can be given to a stronger model
-    for ev in llm_client.ask_stream(messages, model=model, max_tokens=prompt_builder.answer_tokens(mode), session=session, stream=stream, web=web, think=think):
+    for ev in llm_client.ask_stream(messages, model=model, max_tokens=prompt_builder.answer_tokens(mode, items), session=session, stream=stream, web=web, think=think):
         if ev[0] == "reset":                                   # the fallback model started writing the answer
             held, state = "", None
             yield ("reset",)
@@ -316,6 +316,7 @@ def _answer_events(data, stream=True):
     if usage.summary()["limit_reached"]:
         raise ApiError(tr("Token limit reached (TOKEN_LIMIT in config.py). Model requests are stopped, the cache keeps working."), 429)
     client_text = question                  # the language is detected from the client's text, not from the screenshot description
+    n_items = checks.count_items(client_text)
     prev = (reply_to["question"], reply_to["answer"]) if reply_to else (history_pairs[-1] if history_pairs else ("", ""))
     lang_src = (prev[0] + "\n" + client_text) if prev[0] else client_text
     shots, shot_tokens = "", None
@@ -376,7 +377,7 @@ def _answer_events(data, stream=True):
     clock = {}
     t_prep = time.perf_counter() - t0                  # everything before the model request: language, screenshot, knowledge base search
     try:
-        answer, tokens, used_model = yield from _model_stream(messages, mode, session, stream, clock, think=think)
+        answer, tokens, used_model = yield from _model_stream(messages, mode, session, stream, clock, think=think, items=n_items)
         main_input = tokens["prompt_tokens"]
         for extra in extra_tokens:                     # service requests (client goal, web search) are part of the answer cost
             tokens = {k: tokens[k] + (extra or {}).get(k, 0) for k in tokens}
@@ -388,7 +389,7 @@ def _answer_events(data, stream=True):
                                                               history=history_pairs, ranked=ranked or False, wide=True, reply_to=reply_to, skip_titles=skip_titles, **ctx)
             sources = (messages[0].get("meta") or {}).get("sources", [])
             prompt_parts = (messages[0].get("meta") or {}).get("parts", [])
-            answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think)
+            answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think, items=n_items)
             tokens = {name: tokens[name] + again[name] for name in tokens}
             main_input = again["prompt_tokens"]
         # the client keeps writing and the answer repeats the earlier advice in other words: we ask once for a new one, based on the current message
@@ -399,7 +400,7 @@ def _answer_events(data, stream=True):
                 yield ("reset",)
                 messages, _, used = prompt_builder.build_messages(mode, group, project, question, language=lang, note=note,
                                                                   history=history_pairs, ranked=ranked or False, reply_to=reply_to, avoid=avoid, skip_titles=skip_titles, **ctx)
-                answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think)
+                answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think, items=n_items)
                 tokens = {name: tokens[name] + again[name] for name in tokens}
                 main_input = again["prompt_tokens"]
         # Guard: the main model checks the answer and only flags remarks for the operator. The shown answer is not rewritten: rewriting spoiled good answers.
@@ -472,6 +473,21 @@ def _answer_events(data, stream=True):
         if mode == "email" and config.UNKNOWN_MARK not in answer:
             answer = checks.strip_hedge(answer)                          # without "I don't have a verified..." in email
             answer = checks.strip_handoff(answer)                        # without "we passed it to the developers"
+            lost = checks.missing_items(answer, n_items) if n_items >= 2 else []
+            if lost:                                                     # the client sent a list and some questions got no answer: ask once to complete it
+                try:
+                    full, more = llm_client.ask(
+                        messages + [{"role": "assistant", "content": answer},
+                                    {"role": "user", "content": f"Your email has no answer for question number(s) {', '.join(map(str, lost))} of the client's {n_items}. "
+                                                                f"Return the FULL email again with all {n_items} numbered answers in order: keep every existing answer and the template parts exactly as they are, "
+                                                                f"add a short concrete answer for the missing number(s) using only the knowledge base, never leave a bare number."}],
+                        max_tokens=prompt_builder.answer_tokens(mode, n_items), temperature=0, session=session)
+                    full = checks.strip_handoff(checks.strip_hedge(full.strip()))
+                    if full and config.UNKNOWN_MARK not in full and len(checks.missing_items(full, n_items)) < len(lost):
+                        answer = full
+                    fix_tokens = {k: (fix_tokens or {}).get(k, 0) + more.get(k, 0) for k in more}
+                except llm_client.LLMError as e:
+                    app.logger.warning("Could not complete the numbered answers: %s", e)
             answer, tpl_tokens = prompt_builder.ensure_email_template(answer, project, group, lang, question)   # the email follows the template: greeting, introduction, link, closing
             if tpl_tokens:
                 fix_tokens = {k: (fix_tokens or {}).get(k, 0) + tpl_tokens.get(k, 0) for k in tpl_tokens}
