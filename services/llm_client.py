@@ -486,7 +486,7 @@ GOAL_PROMPT = (
     "and KIND is the kind of that original message (problem, loss, complaint...), not question. "
     "Read the client's language carefully, including dialects (Egyptian Arabic, Hinglish and so on): keep every direction exactly "
     "(\"from Celsius to Fahrenheit\" means the client wants Fahrenheit). Use the product named below, never another one.\n"
-    "Answer with exactly four lines, in English, nothing else:\n"
+    "Answer with exactly four lines, in English, nothing else (plus the lines asked for below, if any):\n"
     "MEANING: <a faithful English translation of the client's NEW message>\n"
     "KIND: <one word: problem (something does not work, an error, an order not arrived, cannot connect), loss (lost data or progress, a bad result), complaint (angry, accuses, insults), evaluate (asks to check or assess something: is this ok, check my settings), feature_request (asks for a feature or option that may not exist), cancel (wants to cancel the subscription, turn off auto-renewal or get a refund), thanks (thanks or goodbye only), question (anything else)>\n"
     "GOAL: <one sentence: what the client wants now, with every concrete name (device, app, phone, error). If our reply ALREADY answered it and the new message only re-asks it, asks to confirm it or restates it as a statement (for example \"so the paid amount is adjusted when I upgrade?\"), start the goal with CONFIRM: and name only the one point to confirm. If the new message adds a detail or narrows the question, name only that new point.>\n"
@@ -495,8 +495,14 @@ GOAL_PROMPT = (
 )
 
 
+NOTE_KIND_RULE = (
+    "\n\nAppend one more line NOTE: full or NOTE: hint. full = the note itself already contains everything the reply has to tell the client "
+    "(sympathize, apologize, say we are working on it, ask for a screenshot, say yes or no). hint = to write the reply you also need product knowledge that is not in the note: "
+    "steps, instructions, an explanation, conditions, prices, links, or the note only gives a fact about the client. If unsure: hint.")
+
+
 def client_goal(prev_question, prev_answer, message, note="", product="", history=(), summarize_branch=False, prev_summary=""):
-    """Service model: what the client wants now, taking into account the message they are replying to. Returns the goal, search query, tokens, message type and branch summary.
+    """Service model: what the client wants now, taking into account the message they are replying to. Returns the goal, search query, tokens, message type, branch summary and whether the note is a complete answer.
     The goal is used to pick articles and saved answers (rather than by a single word like "iPhone"); the query is used for the web search.
     prev_summary: the stored branch summary up to the selected exchange. If there is one: instead of snippets of past exchanges the model gets it
     and the selected exchange in full, and the new summary continues the old one (the branch length does not affect the request size)."""
@@ -523,14 +529,15 @@ def client_goal(prev_question, prev_answer, message, note="", product="", histor
                     ) if summarize_branch else ""
     system_prompt = GOAL_PROMPT
     if summarize_branch:
-        system_prompt = system_prompt.replace("Answer with exactly four lines, in English, nothing else:",
+        system_prompt = system_prompt.replace("Answer with exactly four lines, in English, nothing else (plus the lines asked for below, if any):",
                                               "Answer in English with the following four lines, then append the BRANCH line:")
         system_prompt += summary_rule
     text, tokens = ask([{"role": "system", "content": system_prompt},
                         {"role": "user", "content": ctx + f"Client's NEW message: {message[:1500]}"
-                         + (f"\n\nOperator's note (the support operator's own direction for the answer, it is correct; build the goal around it): {note[:600]}" if note else "")}],
+                         + (f"\n\nOperator's note (the support operator's own direction for the answer, it is correct; build the goal around it): {note[:600]}{NOTE_KIND_RULE}" if note else "")}],
                        max_tokens=480 if summarize_branch else 260, temperature=0, fast=True)
     goal = query = meaning = kind = branch_summary = ""
+    note_full = False
     for line in (text or "").splitlines():
         k, _, v = line.partition(":")
         k = k.strip().strip("*#-_ ").upper()
@@ -545,9 +552,11 @@ def client_goal(prev_question, prev_answer, message, note="", product="", histor
             query = v.strip().strip('"')[:150]
         elif k == "BRANCH" and summarize_branch:
             branch_summary = v[:900]
+        elif k == "NOTE" and note:
+            note_full = v.lower().startswith("full")
     if goal and meaning:
         goal = f"{goal} (the client's message in English: {meaning})"
-    return goal, query, tokens, kind, branch_summary
+    return goal, query, tokens, kind, branch_summary, note_full
 
 
 VERIFY_PROMPT = (
@@ -559,7 +568,8 @@ VERIFY_PROMPT = (
     "third-party support when the problem is ours to solve; sending the client to \"our support\" or \"our team\".\n"
     "4 OPENING: a screenshot is attached but the first sentence does not thank for it; or the message type is problem, loss or complaint "
     "and the opening has no empathy; or the type is question and the reply opens with sympathy or apology; or (chat reply, message type is not thanks) the reply does not begin with a short thank-you.\n"
-    "5 NOTE: the draft ignores, weakens or changes what the operator's note says.\n"
+    "5 NOTE: the draft ignores, weakens or changes what the operator's note says; or the note says what to tell the client and the draft adds questions, "
+    "requests for details or screenshots, or troubleshooting steps that the note does not ask for.\n"
     "6 LANGUAGE: the draft is not in the client's language.\n"
     "7 HEDGE: the draft says it cannot confirm, has no information, cannot promise, or mentions sources or the knowledge base. Fix: answer from the sources or simply leave that point out.\n"
     "Do NOT report: a sentence that only restates or reasonably follows from the SOURCES or the RESTRICTIONS templates; ordinary connecting or closing sentences with no concrete fact; wording that differs from a template but keeps its facts; anything that is a style preference. An answer that follows an operator template from RESTRICTIONS is correct even if it is long.\n"
@@ -569,19 +579,52 @@ VERIFY_PROMPT = (
 )
 
 
-def verify_answer(answer, client_text, note, sources, rules, kind="", screenshot=False, language="", template="", topic_rules=""):
-    """Guard: the main model checks the draft against the sources, rules and note. Returns (list of problems, tokens).
-    The system part (instruction and rules) is the same for all questions of a group: it is cached and costs almost nothing."""
-    system = VERIFY_PROMPT + (rules or "(none)")
-    user = (f"Message type: {kind or 'question'}\nScreenshot attached: {'yes' if screenshot else 'no'}\n"
-            f"Client language: {language or 'the language of the client message'}\n\n"
-            f"Client message:\n{(client_text or '')[:1500]}\n\nOperator's note:\n{(note or '(none)')[:800]}\n\n"
-            + (f"REQUIRED EMAIL TEMPLATE (its greeting, thanks and introduction, inquiry line, knowledge base link and closing phrase are mandatory "
-               f"and correct in any language; never report them, never ask to remove or change them):\n{template[:1500]}\n\n" if template else "")
-            + (f"OPERATOR RULES AND FACTS ON THIS TOPIC (same force as the operator rules above; supported):\n{topic_rules}\n\n" if topic_rules else "")
-            + f"SOURCES (knowledge base and templates the agent was given):\n{(sources or '')[:40000]}\n\nDRAFT REPLY:\n{answer}")
-    text, tokens = ask([{"role": "system", "content": system, "cache_split": len(system)},
-                        {"role": "user", "content": user}], max_tokens=500, temperature=0, session="verify")
+VERIFY_SOURCE_CHARS = 5000        # how many characters of sources and rules the draft check sees
+VERIFY_RULES_CHARS = 1500
+NOTE_CHECK_PROMPT = (
+    "You compare a support agent's DRAFT reply with the operator's NOTE, which sets what the reply says. The operator is always right: "
+    "never object to the note itself or to a promise, statement or tone it asks for, and never suggest adding help, steps or questions.\n"
+    "Report only: a point of the note that the draft misses, weakens or changes; two sentences that contradict each other; "
+    "a request to the client, a troubleshooting step or a product fact that the note does not contain, when the note is a complete answer. "
+    "The note may be in another language than the draft: that is correct, never mention languages. The greeting, introduction, thanks, sympathy, knowledge base link and closing are always correct.\n"
+    "Reply exactly OK if there is no problem. Otherwise at most 3 lines, each starting with \"- \", quoting the exact words. No other text."
+)
+
+
+def excerpt(text, about, limit):
+    """Paragraphs of text that share the most words with about, in the original order, at most limit characters.
+    The draft check does not need all the rules and articles: they were already in the main request and doubled its price."""
+    words = lambda t: set(re.findall(r"\w{4,}", t.lower()))
+    want = words(about)
+    paras = [p.strip()[:1500] for p in re.split(r"\n\s*\n|\n(?=- )", text or "") if p.strip()]
+    share = [len(words(p) & want) / (len(words(p)) + 8) ** 0.5 for p in paras]
+    picked, size = set(), 0
+    for i in sorted(range(len(paras)), key=lambda i: -share[i]):
+        if share[i] and size + len(paras[i]) <= limit:
+            picked.add(i)
+            size += len(paras[i])
+    return "\n\n".join(p for i, p in enumerate(paras) if i in picked)
+
+
+def verify_answer(answer, client_text, note, sources, rules, kind="", screenshot=False, language="", template="", suspects=()):
+    """Guard: the model checks the draft and only flags remarks. Returns (list of problems, tokens).
+    With an operator note only the note is compared. Without one the model gets excerpts of the rules and sources close to the draft
+    and the facts that the check by code did not find (suspects)."""
+    if note:
+        system = NOTE_CHECK_PROMPT
+        user = f"Client message:\n{(client_text or '')[:800]}\n\nNOTE:\n{note[:800]}\n\nDRAFT:\n{answer}"
+    else:
+        system = VERIFY_PROMPT + "(see the excerpts in the message)"
+        about = answer + "\n" + (client_text or "")
+        user = (f"Message type: {kind or 'question'}\nScreenshot attached: {'yes' if screenshot else 'no'}\n"
+                f"Client language: {language or 'the language of the client message'}\n\nClient message:\n{(client_text or '')[:1500]}\n\n"
+                + (f"REQUIRED EMAIL TEMPLATE (mandatory and correct in any language, never report it):\n{template[:1500]}\n\n" if template else "")
+                + f"EXCERPTS OF THE OPERATOR RULES:\n{excerpt(rules, about, VERIFY_RULES_CHARS)}\n\n"
+                + (f"EXCERPTS OF THE SOURCES (the agent saw more than this):\n{excerpt(sources, about, VERIFY_SOURCE_CHARS)}\n\n" if suspects else "")
+                + ("UNSUPPORTED may be reported ONLY for these facts, which an automatic check did not find in the full sources: " + "; ".join(suspects[:6])
+                   if suspects else "An automatic check found every concrete fact in the full sources: do NOT report UNSUPPORTED.")
+                + f"\n\nDRAFT REPLY:\n{answer}")
+    text, tokens = ask([{"role": "system", "content": system}, {"role": "user", "content": user}], max_tokens=300, temperature=0, session="verify")
     lines = [l.strip()[2:].strip() for l in (text or "").splitlines() if l.strip().startswith("- ")]
     ok_words = re.compile(r"\bno\b[\w \-]{0,30}?(?:violation|issue|problem|error)s?\b|^ok\b|nothing to fix|no change needed|no issue|is acceptable|are acceptable|is fine|no problem|not required|matches the|consistent with", re.I)
     lines = [l for l in lines if not ok_words.search(l)]

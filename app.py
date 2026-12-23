@@ -157,22 +157,27 @@ def _full_parts(parts, main, verify, total):
 
 
 def _why_verify(messages, answer, note, kind, approved=""):
-    """Does the model need to check the draft: the reason or an empty string. The check is a second request with the same sources,
-    so an ordinary reply is compared with them by code, and the model is called when there is something to doubt."""
+    """Does the model need to check the draft: the reason or an empty string. An ordinary reply is compared
+    with the sources by code, and the model is called when there is something to doubt."""
     if getattr(config, "VERIFY_ALWAYS", False):
         return tr("on for every reply")
     if note:
         return tr("operator note")
     if kind in ("loss", "complaint"):
         return tr("loss or complaint")
+    lost = _suspects(messages, answer, approved)
+    return tr("not in the sources: {list}", list=", ".join(lost[:3])) if lost else ""
+
+
+def _suspects(messages, answer, approved=""):
+    """Facts of the answer (numbers, links, names) that are in none of the sources sent to the model."""
     texts = []
     for m in messages:
         c = m["content"]
         texts.append(c if isinstance(c, str) else "\n".join(p.get("text", "") for p in c))
     # earlier bad replies do not count as a source
     seen = re.sub(r"OPERATOR FEEDBACK ON SIMILAR QUESTIONS:.*?(?=\n\nProject: )", "", "\n".join(texts), flags=re.S)
-    lost = checks.unsupported_facts(answer, seen, approved)
-    return tr("not in the sources: {list}", list=", ".join(lost[:3])) if lost else ""
+    return checks.unsupported_facts(answer, seen, approved)
 
 
 def _model_stream(messages, mode, session, stream, clock=None, web=False, think=False, items=0):
@@ -348,10 +353,11 @@ def _answer_events(data, stream=True):
         web_query = ""
         if f_goal is not None:
             try:
-                goal, web_query, goal_tokens, kind, branch_summary = f_goal.result()
+                goal, web_query, goal_tokens, kind, branch_summary, note_full = f_goal.result()
                 ctx["kind"] = kind
                 ctx["goal"] = goal
                 ctx["branch_summary"] = branch_summary
+                ctx["lean"] = bool(note) and note_full and not web      # the note itself is the answer: no knowledge base needed
                 extra_tokens.append(goal_tokens)
             except Exception as e:
                 app.logger.warning("Client goal not determined: %s", e)
@@ -383,8 +389,9 @@ def _answer_events(data, stream=True):
             tokens = {k: tokens[k] + (extra or {}).get(k, 0) for k in tokens}
         # The search may have missed the needed article. Then we ask once with a three times larger selection of articles (no closeness cut-off).
         # Previously the whole base went in this case: about 34 thousand tokens and +5-8 seconds, and the answer did not get better from a heap of articles.
-        if search and config.KB_FULL_RETRY and config.UNKNOWN_MARK in answer:
+        if (search or ctx.get("lean")) and config.KB_FULL_RETRY and config.UNKNOWN_MARK in answer:
             yield ("reset",)
+            ctx["lean"] = False
             messages, _, used = prompt_builder.build_messages(mode, group, project, question, language=lang, note=note,
                                                               history=history_pairs, ranked=ranked or False, wide=True, reply_to=reply_to, skip_titles=skip_titles, **ctx)
             sources = (messages[0].get("meta") or {}).get("sources", [])
@@ -417,8 +424,7 @@ def _answer_events(data, stream=True):
                     kb_part = "APP GUIDE (verified in the app):\n" + guide + "\n\n" + kb_part
                 limits = prompt_builder.for_group(prompt_builder.read_text(prompt_builder.RULES_DIR / "limits.md"), group)
                 mode_rules = prompt_builder.for_group(prompt_builder.read_text(prompt_builder.RULES_DIR / f"{mode}.md"), group)
-                rules_fixed, rules_topic = seen.get("rules") or ("", "")
-                # what is the same for all questions goes into the system part of the check: the provider takes it from its cache
+                rules_fixed = "\n".join(r for r in (seen.get("rules") or ()) if r)       # the check gets only excerpts close to the draft
                 if limits:                                              # without the operator's restrictions and templates the guard calls a template an invention
                     rules_fixed += "\n\nRESTRICTIONS (operator-approved rules and ready templates; their wording, links, timeframes and steps are SUPPORTED, never report them):\n" + limits
                 if mode_rules:
@@ -426,7 +432,7 @@ def _answer_events(data, stream=True):
                 verdict, v_tokens = llm_client.verify_answer(
                     answer, client_text, note, kb_part, rules_fixed, ctx.get("kind", ""), bool(images), lang,
                     template=prompt_builder.read_text(prompt_builder.RULES_DIR / f"email_{group}.md") if mode == "email" else "",
-                    topic_rules=rules_topic)
+                    suspects=() if note else _suspects(messages, answer, prompt_builder.approved_text(group, project)))
                 tokens = {k: tokens[k] + v_tokens[k] for k in tokens}
                 verify_input = v_tokens["prompt_tokens"]
             except llm_client.LLMError as e:
@@ -436,10 +442,11 @@ def _answer_events(data, stream=True):
         if mode == "chat" and getattr(config, "LENGTH_REWRITE", True) and config.UNKNOWN_MARK not in answer:
             low, high = checks.chat_range()
             size = len(answer.strip())
-            if size > high or size < low:      # any deviation from the operator's range: up to two rewrite attempts, then a hard trim
+            floor = 0 if note else low         # a reply by an operator note may be short: do not pad it
+            if size > high or size < floor:      # any deviation from the operator's range: up to two rewrite attempts, then a hard trim
                 for attempt in range(2):
                     size = len(answer.strip())
-                    if low <= size <= high:
+                    if floor <= size <= high:
                         break
                     try:
                         fixed_text, fix_len = llm_client.ask(

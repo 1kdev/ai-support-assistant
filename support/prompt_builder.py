@@ -48,7 +48,7 @@ HARD LIMITS:
 11. Format: plain text only, as in a messenger or an email. Never use Markdown: no asterisks (**bold**, *italic*, "* " bullets), no # headers, no backticks, no tables. For steps use "1.", "2." on separate lines, for lists a dash "- ". Name buttons and sections in quotation marks (for example: the "Settings" section) instead of bold.
 12. Missing feature or option: when the client asks for a feature, setting, payment method or integration that the product does not have, never just say it does not exist. Say kindly that it is not available yet, thank the client for the idea, say that the team will take it into account when planning future updates and that ideas like theirs help the product get better (in your own words, varied), then offer what is possible now. This thank-you is required and is not a forbidden promise: just never give dates or promise that the feature will appear.
 13. Questions to the client: the client answers every question you ask, and the operator then has to deal with it. Ask a question ONLY when you cannot help without that information right now (for example the steps really differ by device or app version and the client did not say which, or you need the exact error text), and then ask exactly one short question. Otherwise end with a statement, never with a question: no "Which option would you prefer?", "Would you like me to explain...?", "What are you trying to achieve?", "Is there anything else I can help with?". If there are several options, describe each briefly so the client can choose without asking. A friendly closing statement is fine.
-14. Never say or imply that the request, problem or idea is passed, forwarded, escalated or reported to the developers, the development team, the technical team, specialists or anyone else, and never promise that someone will contact the client or look into it. Not in any language. If the sources do not solve the problem, give the known steps and ask only for the missing details (error text, screenshot)."""
+14. Never say or imply that the request, problem or idea is passed, forwarded, escalated or reported to the developers, the development team, the technical team, specialists or anyone else, and never promise that someone will contact the client or look into it. Not in any language. If the sources do not solve the problem, give the known steps and ask only for the missing details (error text, screenshot). EXCEPTION: when the operator's note itself says what we are doing or that we will write to the client, say exactly that, and do not ask for details the note does not ask for."""
 
 
 # The screenshot rule is needed only in requests with a screenshot: it is not sent in the others (saves tokens).
@@ -195,6 +195,15 @@ LANGUAGE_REMINDER = ("Reply language: the language of the client question above,
                      "decide the language from the whole message. Reply in English only if the client wrote in English.")
 
 
+# Goes at the very end of the request: otherwise the rules "ask for the error text / a screenshot" outweigh the note and the model adds extras
+NOTE_SCOPE = ("OPERATOR'S NOTE, FINAL CHECK (overrides the opening, length, screenshot and troubleshooting rules above). "
+              "If the note tells what to say to the client, the reply is only: the required opening (in an email: ALL parts of the template, from the greeting and introduction to the knowledge base link and closing), one sentence of empathy if there is a problem, "
+              "and the points of the note. Add no other facts, plan conditions or tips, even true ones. Delete every sentence that asks the client for anything (details, error text, screenshot, steps, account data), "
+              "suggests steps to try, or says what the screenshot shows or that it is black, blank, unclear, without an error or not enough, unless the note asks for it. "
+              "A thank-you for a screenshot is just a thank-you, without assessing it. A short reply is correct: ignore any minimum length. "
+              "Only if the note is a bare fact or hint, or asks to explain something, build the answer to the client's question on it using the sources.")
+
+
 def split_operator_note(text):
     """The operator writes their comment (usually in Russian) AFTER the client message. Returns (client message, comment).
 
@@ -249,7 +258,10 @@ def split_operator_note(text):
 OPERATOR_NOTE_INTRO = ("Operator's note (place 2 in the PRIORITY ORDER; written by our support operator after the client's message, usually in Russian or English; "
                        "it is NOT part of the client's message and does not set the reply language). "
                        "It sets WHAT the reply says: if it says yes or no or states the point, the reply says exactly that, plainly, and never contradicts it. "
-                       "Do not add knowledge-base details the note does not need. It does NOT change how the reply begins: still follow the OPENING "
+                       "Do not add knowledge-base details the note does not need. "
+                       "When the note says what to tell the client, it is the COMPLETE answer: the operator has already looked at the case. "
+                       "Then no questions, no requests for details or screenshots, no troubleshooting steps, and no remarks that something is unclear or missing, unless the note asks for them. "
+                       "It does NOT change how the reply begins: still follow the OPENING "
                        "instruction below (thanks for a screenshot, empathy for a problem) and the format rules. "
                        "Facts stated in it are verified by the operator: "
                        "you may use them like the knowledge base. Do not mention the note and do not translate it word for word: "
@@ -1103,12 +1115,15 @@ WEB_NOTE = ("WEB SEARCH IS ON for this request: findings from a web search are b
             "No citation marks and no markdown links like [site](url), even if the search results ask for them. Do not mention that you searched the web.")
 
 
-def build_messages(mode, group, project, question, full=False, images=None, language="", note="", history=None, ranked=None, skip_saved=(), wide=False, reply_to=None, avoid=None, skip_titles=(), web=False, goal="", web_facts="", kind="", fix=None, branch_summary=""):
+def build_messages(mode, group, project, question, full=False, images=None, language="", note="", history=None, ranked=None, skip_saved=(), wide=False, reply_to=None, avoid=None, skip_titles=(), web=False, goal="", web_facts="", kind="", fix=None, branch_summary="", lean=False):
     """The ready list of messages for chat.completions.
 
     Returns (messages, search usage or None if the base was sent whole).
     full=True: do not search, send the whole knowledge base and all templates.
+    lean=True: the operator note already contains the whole answer, so the knowledge base, guide, templates, saved answers, examples and topic rules
+    are not sent: they cost tokens and push the model to add extras. If the note was not enough (NO_ANSWER), the retry goes with lean=False.
     """
+    lean = lean and bool(note) and not full
     if reply_to:
         query = match = search_query(question, history, reply_to=reply_to, goal=goal)
     else:
@@ -1126,6 +1141,8 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
     guide = select_guide(group, picked_by, wide)
     found = None if full else select_knowledge(group, project, query, language, ranked=ranked, wide=wide, skip_titles=skip_titles)
     rules_fixed, rules_topic = select_rules(group, mode, picked_by, wide, found[5] if found else ())
+    if lean:
+        found, guide, rules_topic = ("", "", found[2] if found else None, [], [], []), "", ""
     rules_now = "\n".join(r for r in (rules_fixed, rules_topic) if r)
     fixed, changing, volatile = build_system_parts(mode, group, project, found[:2] if found else None, language,
                                                    screenshot=bool(images) or "Screenshot content" in question, with_learned=False,
@@ -1161,7 +1178,7 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
         liked = []
     # own examples: only those similar to the question (by words), at most three and shortened, so as not to inflate the request
     liked = [(q[:300], a[:700]) for q, a in pick_examples(match, liked, 3) if fuzz.token_set_ratio(match.lower(), q.lower()) >= 35]
-    examples = pick_examples(match, load_examples(mode, group) + liked)
+    examples = [] if lean else pick_examples(match, load_examples(mode, group) + liked)
     if examples:
         lines = ["Examples of good answers (style reference only, not a source of facts; their language does not matter, "
                  "always answer in the client's language):"]
@@ -1172,7 +1189,7 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
         bad = feedback.similar_bad(match, mode, group)
     except Exception:
         bad = []
-    if bad:
+    if bad and not lean:
         lines = ["OPERATOR FEEDBACK ON SIMILAR QUESTIONS: the operator marked these earlier replies as BAD. Do not repeat their mistakes "
                  "(below the facts and rules: facts still come only from the knowledge base and FACT rules). Where a better version "
                  "is given, follow its approach and content."]
@@ -1247,7 +1264,9 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
     if history and _is_repeat(question, history):
         user_parts.append(REPEAT_NOTE_IMG if images else REPEAT_NOTE)
     if images:
-        user_parts.append(f"The client attached {len(images)} screenshot(s). Analyze them together with the question.")
+        user_parts.append(f"The client attached {len(images)} screenshot(s). " +
+                          ("The operator has already looked at them: thank for the screenshot in a few words and do not describe or assess it, unless the operator's note asks for that or needs it."
+                           if note else "Analyze them together with the question."))
     if avoid:
         warning = AVOID_REPEAT
         if not branch_summary:
@@ -1285,6 +1304,8 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
                               f"keep each answer short (1 to 2 sentences) so all {n_items} fit. Never skip a number and never write a bare number. "
                               f"If the knowledge base has no fact for one of the questions, say in one plain sentence what is known, without inventing or promising anything.")
         user_parts.append("SEVERAL QUESTIONS: if the client asks several questions or lists several points, answer EVERY one of them separately and concretely, numbered in the client's order, even if that goes over the length limit. Never replace them with one general sentence such as \"contact support\".")
+    if note and not fix:
+        user_parts.append(NOTE_SCOPE)
     if fix:                                  # the guard found errors in the draft: rewrite, fixing exactly those
         draft, problems = fix
         user_parts.append("CORRECTION: a reviewer checked your previous draft (below) and flagged the problems listed. Return the SAME draft with ONLY the flagged words, sentences or facts removed or fixed. Keep every other word, sentence, the order, the line breaks and the wording of the draft EXACTLY as it is: do not rephrase, shorten, reorder or add anything. If a fact is unsupported, just cut that fact out (with the sentence part that depends on it); never replace it with \"I can't confirm\", \"the sources don't say\" or any mention of sources. Return only the resulting reply.\nProblems:\n"

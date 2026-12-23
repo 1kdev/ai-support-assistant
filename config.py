@@ -104,7 +104,7 @@ USAGE_FILE = DATA_DIR / "usage.json"
 HISTORY_FILE = DATA_DIR / "usage_history.jsonl"   # request history for the cost chart
 
 # --- Examples in the prompt ---
-EXAMPLES_COUNT = 8           # how many of the most similar examples to include
+EXAMPLES_COUNT = 3           # how many of the most similar examples to include
 
 # How many latest window answers the model sees if "dialogue context" is on for the window.
 CONTEXT_ANSWERS = 3
@@ -119,33 +119,33 @@ TICKET_EXAMPLES = 3     # how many of the most similar ticket examples to send t
 # Instead of the whole knowledge base the model gets only the articles and templates that fit the question.
 # This cuts token usage several times over. False = send everything, as before.
 KB_SEARCH = True
-KB_BUDGET = 14000            # how many characters of knowledge base articles to put in the request
+KB_BUDGET = 10000            # how many characters of knowledge base articles to put in the request
 KB_MIN_CHUNKS = 3            # but at least this many articles
-SCRIPTS_TOP = 10             # how many of the best matching ready templates to put in the request
+SCRIPTS_TOP = 4             # how many of the best matching ready templates to put in the request
 # Closeness cut-off: only what is not much weaker than the best match goes into the request.
 # 0.8 = "no worse than 80% of the best". Fewer tokens and fewer irrelevant articles. 0 = cut-off off (as before).
 KB_RELATIVE = 0.8            # knowledge base articles (at least KB_MIN_CHUNKS articles are sent anyway)
-SCRIPTS_RELATIVE = 0.85      # ready templates
-SCRIPTS_MIN = 3              # but at least this many templates
+SCRIPTS_RELATIVE = 0.9      # ready templates
+SCRIPTS_MIN = 2              # but at least this many templates
 SAVED_RELATIVE = 0.8         # similar answers from the cache
 # If the model with the trimmed knowledge base answered UNKNOWN_MARK, the request is repeated with the whole base.
 KB_FULL_RETRY = True
 # How many similar cached answers to show the model (except an exact cache hit).
 # This way the model answers from a saved answer even if the question is worded differently.
-SAVED_TOP = 3
+SAVED_TOP = 2
 SAVED_MIN_SCORE = 0.35       # below this closeness (0-1) a saved question is considered unrelated
 EMBED_MODEL = "qwen/qwen3-embedding-8b"   # embeddings model on OpenRouter
 EMBED_DIMS = 1024            # how many numbers to shorten the vector to
 EMBED_TEXT_MAX = 8000        # how many characters of an article go into the vector calculation
 # Draft check by the model (when it is on in the settings). False: links, numbers, names and menu paths are compared with the sources by code,
 # and the model is called only if something is missing there, there is an operator note, or the client reports losses or complains.
-# True: every reply (one more large request).
+# True: every reply (one more small request).
 VERIFY_ALWAYS = False
 # Rules from ratings and the app guide: behaviour rules always go into the request, while facts, special cases and guide sections
 # are selected by the topic of the question. Without a limit the request grows with every rating.
-RULES_BUDGET = 5000          # characters of facts and special cases (behaviour rules come on top)
-RULES_LINKED_BUDGET = 2000   # plus: characters of rules close to the selected articles, because they correct those articles
-GUIDE_BUDGET = 4500          # characters of guide sections (but at least two sections); a shorter guide is sent whole
+RULES_BUDGET = 4000          # characters of facts and special cases (behaviour rules come on top)
+RULES_LINKED_BUDGET = 1500   # plus: characters of rules close to the selected articles, because they correct those articles
+GUIDE_BUDGET = 2500          # characters of guide sections (but at least two sections); a shorter guide is sent whole
 EMBED_WAIT = 4.0             # how many seconds to wait for the question vector before falling back to word matching
 KB_CHUNK_MAX = 5000          # longer articles are split into parts
 TICKET_TEMPERATURE = 0.4
