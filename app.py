@@ -1031,11 +1031,17 @@ def api_models():
 
 @app.get("/api/models/providers")
 def api_model_providers():
-    """Providers of the selected model: prices, request cache, availability."""
+    """Providers of the selected model: prices, request cache, availability. An open selection window polls this address."""
     try:
-        return jsonify({"providers": models.providers(request.args.get("model", ""))})
+        return jsonify(models.provider_status(request.args.get("model", "")))
     except models.ModelsError as e:
         return error(str(e), 502)
+
+
+@app.get("/api/models/health")
+def api_model_health():
+    """Live availability of the models visible in the list: ?ids=a/b,c/d."""
+    return jsonify({"health": models.health((request.args.get("ids") or "")[:4000].split(","))})
 
 
 @app.post("/api/ticket")

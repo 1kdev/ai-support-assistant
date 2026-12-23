@@ -12,10 +12,12 @@ as before. Quality does not suffer from the failure, the request just costs more
 """
 import hashlib
 import json
+import logging
 import math
 import os
 import re
 import threading
+import time
 from collections import OrderedDict
 
 import openai
@@ -26,7 +28,9 @@ except ImportError:             # without numpy the search works, but slower
     np = None
 
 import config
+from services import events, routing
 
+log = logging.getLogger("kb_search")
 INDEX_FILE = config.DATA_DIR / "kb_index.json"
 _lock = threading.Lock()        # protects only the vector dict and the index file; network requests run WITHOUT this lock
 _qlock = threading.Lock()
@@ -139,7 +143,7 @@ def _embed(texts, stats):
             if len(batch) == 1:
                 result = _embed_hedged(client, batch)      # question vector: the answer waits for it, hence the safeguard against "hung" requests
             else:
-                result = client.embeddings.create(model=config.EMBED_MODEL, input=batch, encoding_format="float")
+                result = _embed_batch(client, batch)
         except openai.OpenAIError as e:
             raise SearchError(str(e))
         if not getattr(result, "data", None) or len(result.data) != len(batch):
@@ -154,39 +158,120 @@ def _embed(texts, stats):
     return vectors
 
 
+RETRYABLE = (openai.APITimeoutError, openai.APIConnectionError, openai.InternalServerError, openai.RateLimitError, SearchError)
+_took = {}               # provider -> how many seconds it usually takes (smoothed); not measured yet: 0, so that it gets a try
+_told = [0.0]
+
+
+def _order():
+    """Embedding providers in the order they are asked: working and fast ones first. Empty: the list is not loaded, OpenRouter chooses."""
+    model = config.EMBED_MODEL
+    bad = set(routing.down(model))
+    known = [r for r in routing.rows(model) if r["slug"] not in bad]
+    return [r["slug"] for r in sorted(known, key=lambda r: (r["trouble"], _took.get(r["slug"], 0.0)))]
+
+
+def _route(order, tried):
+    """Who gets the next request: the next one in the list, past those already tried. Returns (provider, request parameters)."""
+    code = next((c for c in order if c not in tried), "")
+    skip = sorted(set(tried) | set(routing.down(config.EMBED_MODEL)))
+    if not code:
+        return "", {}
+    return code, {"provider": {"order": [code], "allow_fallbacks": True, **({"ignore": skip} if skip else {})}}
+
+
+def _create(client, batch, extra):
+    result = client.embeddings.create(model=config.EMBED_MODEL, input=batch, encoding_format="float", extra_body=extra)
+    if not getattr(result, "data", None):
+        raise SearchError("OpenRouter returned no vectors")          # a provider failure inside a "successful" response
+    return result
+
+
+def _measure(code, seconds):
+    if code:
+        _took[code] = seconds if code not in _took else 0.7 * _took[code] + 0.3 * seconds
+
+
+def _switched(codes, now):
+    """These providers are failing: we go on without them. A notification at most once every 10 minutes."""
+    model = config.EMBED_MODEL
+    out = [routing.title(model, c) for c in codes if routing.mark_down(model, c)]
+    if not out:
+        return
+    old, new = ", ".join(out), routing.title(model, now) if now else ""
+    log.warning("Knowledge-base search: %s not answering, moved to %s", old, new or "another provider")
+    if time.time() - _told[0] > 600:
+        _told[0] = time.time()
+        if new:
+            events.push("Knowledge-base search: {old} is not answering, switched to {new}.", {"settings": "model"}, "warn", old=old, new=new)
+        else:
+            events.push("Knowledge-base search: {old} is not answering. The next request goes to another provider.", {"settings": "model"}, "warn", old=old)
+
+
+def _embed_batch(client, batch):
+    """Many texts at once (the knowledge-base index). An error: one more attempt at another provider."""
+    order, tried = _order(), []
+    for last in (False, True):
+        code, extra = _route(order, tried)
+        try:
+            result = _create(client, batch, extra)
+        except RETRYABLE:
+            if last:
+                raise
+            tried.append(code)
+            continue
+        if tried and tried[0]:
+            _switched(tried, code)
+        return result
+
+
 def _embed_hedged(client, batch):
-    """Requests the question vector with a safeguard. OpenRouter embeddings usually answer in 0.7-1 s, but sometimes a request hangs
-    for 12-22 seconds (measured). So: no answer within 1.2 s - a second identical request is sent in parallel, none within 2.5 s - a third;
-    the first successful one is used. We do not wait longer than EMBED_WAIT seconds: then the search falls back to word matching (prompt_builder.rank_knowledge)."""
-    import time as _t
+    """Requests the question vector with a safeguard. Embeddings usually answer in 0.7-1 s, but sometimes a request hangs for 12-22 seconds (measured).
+    So: an error or no answer within 1.2 s - a second request is sent, none within 2.5 s - a third, each to a DIFFERENT provider:
+    if the provider itself is failing, asking it again would not help. The first successful one is used. We do not wait longer than
+    EMBED_WAIT seconds: then the search falls back to word matching (prompt_builder.rank_knowledge)."""
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
     limit = config.EMBED_WAIT
     quick = client.with_options(timeout=limit, max_retries=0)
-    call = lambda: quick.embeddings.create(model=config.EMBED_MODEL, input=batch, encoding_format="float")
-    retryable = (openai.APITimeoutError, openai.APIConnectionError, openai.InternalServerError, openai.RateLimitError)
+    order, tried, failed = _order(), [], []
     pool = ThreadPoolExecutor(max_workers=3)
-    start, pending, error = _t.monotonic(), [], None
+    start, pending, error = time.monotonic(), {}, None
+    clock = lambda: time.monotonic() - start
+
+    def launch():
+        code, extra = _route(order, tried)
+        tried.append(code)
+        pending[pool.submit(_create, quick, batch, extra)] = (code, clock())
     try:
-        pending.append(pool.submit(call))
-        for checkpoint in (limit * 0.3, limit * 0.625, limit):
-            while pending:
-                done, _ = wait(pending, timeout=max(0.0, checkpoint - (_t.monotonic() - start)), return_when=FIRST_COMPLETED)
-                if not done:
-                    break                                   # reached the time mark without an answer
-                for f in done:
-                    pending.remove(f)
-                    if f.exception() is None:
-                        return f.result()
-                    error = f.exception()
-                    if not isinstance(error, retryable):
-                        raise error                         # key, balance, etc.: a retry will not help
-            if checkpoint < limit:
-                pending.append(pool.submit(call))           # safeguard: one more identical request
-        if error is not None:
-            raise error
-        raise SearchError(f"embeddings did not answer within {limit:g} s")
+        launch()
+        while True:
+            more = len(tried) < 3
+            until = limit * (0.3, 0.625)[len(tried) - 1] if more else limit
+            done, _ = wait(pending, timeout=max(0.0, until - clock()), return_when=FIRST_COMPLETED)
+            for f in done:
+                code, sent = pending.pop(f)
+                if f.exception() is None:
+                    _measure(code, clock() - sent)
+                    for slow, since in pending.values():      # those that were overtaken: next time we do not start with them
+                        _measure(slow, clock() - since)
+                    _switched(failed, code)
+                    return f.result()
+                error = f.exception()
+                if not isinstance(error, RETRYABLE):
+                    raise error                               # key, balance, etc.: a retry will not help
+                if isinstance(error, openai.APITimeoutError) or not isinstance(error, openai.APIConnectionError):
+                    failed.append(code)                       # no connection to OpenRouter itself: not the provider's fault
+            if more and clock() < limit:
+                launch()                                      # an error or the waiting time is over: on to another provider
+            elif not pending or clock() >= limit:
+                break
+        # the last request may simply have run out of time: failing are those that stayed silent for at least half of the limit
+        _switched(failed + [code for code, since in pending.values() if clock() - since >= limit / 2], "")
+        reason = f"embeddings did not answer within {limit:g} s" if pending or error is None else str(error)
+        log.warning("Knowledge-base search failed (%s), tried: %s", reason[:200], ", ".join(c or "auto" for c in tried))
+        raise SearchError(reason)
     finally:
-        pool.shutdown(wait=False)                           # hung requests finish in the background, the answer does not wait for them
+        pool.shutdown(wait=False)                             # hung requests finish in the background, the answer does not wait for them
 
 
 def _get_client():

@@ -9,26 +9,32 @@ What it does:
 - a cheap service model (config.FAST_MODEL) for language detection and translations (fast=True);
 - one shared client for all requests: the connection to OpenRouter is reused.
 """
+import logging
 import re
 import threading
 import time
 
+import httpx
 import openai
 
 import config
 from services.i18n import tr
-from services import events
+from services import events, routing
 
 
 class LLMError(Exception):
     """An error with readable text that can be shown to the operator.
-    retry=True: a failure on the model or network side (timeout, 429, 5xx, no provider): worth trying the fallback model."""
+    retry=True: a failure on the model or network side (timeout, 429, 5xx, no provider): worth trying another provider, then the fallback model.
+    provider: who failed, if OpenRouter said so. blame=True: it is the provider's fault, we do without it for a few minutes."""
 
-    def __init__(self, message="", retry=False):
+    def __init__(self, message="", retry=False, provider="", blame=False):
         super().__init__(message)
         self.retry = retry
+        self.provider = provider
+        self.blame = blame
 
 
+log = logging.getLogger("llm")
 _client_lock = threading.Lock()
 _client = None          # (settings signature, client)
 _served = {}            # model -> the provider that answered last
@@ -63,14 +69,24 @@ def fast_model():
     return (getattr(config, "FAST_MODEL", "") or "").strip() or config.MODEL
 
 
-def _routing(model):
-    """Provider choice (for the main model only: the provider name belongs to it)."""
+def _chosen(model):
+    """The provider chosen by name in the settings (for the main model only: the name belongs to it). Otherwise empty."""
+    choice = (getattr(config, "PROVIDER", "") or "").strip().lower()
+    return choice if model == config.MODEL and not choice.startswith("sort:") else ""
+
+
+def _routing(model, avoid=()):
+    """Provider choice. Those that failed recently (routing.down) or could not handle this very request (avoid) are excluded."""
+    skip = sorted(set(routing.down(model)) | set(avoid))
     choice = (getattr(config, "PROVIDER", "") or "").strip()
-    if not choice or model != config.MODEL:
-        return None
-    if choice.startswith("sort:"):
-        return {"sort": choice[5:]}
-    return {"order": [choice], "allow_fallbacks": True}
+    route = {}
+    if choice.startswith("sort:") and model == config.MODEL:
+        route = {"sort": choice[5:]}
+    elif _chosen(model) and _chosen(model) not in skip:
+        route = {"order": [_chosen(model)], "allow_fallbacks": True}
+    if skip:
+        route["ignore"] = skip
+    return route or None
 
 
 def _cache_marker(model=""):
@@ -147,9 +163,9 @@ def _translate(e, model):
     if isinstance(e, openai.AuthenticationError):
         return LLMError(tr("OpenRouter rejected the API key. Check the key in Settings."))
     if isinstance(e, openai.RateLimitError):
-        return LLMError(tr("OpenRouter request limit exceeded. Wait a minute and try again."), retry=True)
+        return LLMError(tr("OpenRouter request limit exceeded. Wait a minute and try again."), retry=True, provider=_blamed(e), blame=True)
     if isinstance(e, openai.APITimeoutError):
-        return LLMError(tr("The model did not answer in time. Try again or choose a faster provider in Settings -> Models."), retry=True)
+        return LLMError(tr("The model did not answer in time. Try again or choose a faster provider in Settings -> Models."), retry=True, blame=True)
     if isinstance(e, openai.APIConnectionError):
         return LLMError(tr("Cannot reach OpenRouter. Check your internet connection."), retry=True)
     if isinstance(e, openai.APIStatusError):
@@ -165,8 +181,26 @@ def _translate(e, model):
         detail = str(e.message or "")[:300]
         if "image" in detail.lower():
             return LLMError(tr("OpenRouter did not accept the image ({code}): {detail}. Try a smaller photo or another format.", code=e.status_code, detail=detail))
-        return LLMError(tr("OpenRouter error ({code}): {detail}", code=e.status_code, detail=detail), retry=e.status_code >= 500)
+        return LLMError(tr("OpenRouter error ({code}): {detail}", code=e.status_code, detail=detail), retry=e.status_code >= 500 or e.status_code in (408, 409),
+                        provider=_blamed(e), blame=e.status_code >= 500 or e.status_code == 408)
+    if isinstance(e, openai.APIError):                       # a provider error arrived inside the stream, when the answer had already started
+        return LLMError(tr("Model error: {err}", err=str(e.message or "")[:300]), retry=True, provider=_blamed(e), blame=True)
+    if isinstance(e, httpx.HTTPError):                       # the stream broke off or went silent in the middle of the answer
+        return LLMError(tr("The model's answer broke off. Try again."), retry=True, blame=True)
     return LLMError(tr("Error while contacting OpenRouter: {err}", err=e))
+
+
+def _blamed(e):
+    """Which provider returned the error: OpenRouter puts its name into error.metadata.provider_name."""
+    body = getattr(e, "body", None)
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        body = body["error"]
+    return _problem_provider(body)
+
+
+def _problem_provider(problem):
+    meta = problem.get("metadata") if isinstance(problem, dict) else None
+    return str(meta.get("provider_name") or "") if isinstance(meta, dict) else ""
 
 
 def _problem_text(problem):
@@ -186,7 +220,7 @@ def _tokens(u):
 
 def _run(messages, model, max_tokens, temperature, extra, stream):
     """One request. A generator: with stream it yields ("delta", text), and at the end always ("end", text, tokens, provider)."""
-    client = _get_client()
+    client = _get_client().with_options(max_retries=0)       # we retry ourselves and at another provider (_attempt_switching), not at the same one
     kwargs = dict(model=model, messages=messages, max_tokens=max_tokens, extra_body=extra,
                   temperature=config.TEMPERATURE if temperature is None else temperature)
     if not stream:
@@ -194,12 +228,13 @@ def _run(messages, model, max_tokens, temperature, extra, stream):
         # OpenRouter sometimes returns a provider error inside a successful response.
         problem = getattr(completion, "error", None)
         if problem:
-            raise LLMError(tr("Model error: {err}", err=_problem_text(problem)), retry=True)
+            raise LLMError(tr("Model error: {err}", err=_problem_text(problem)), retry=True, blame=True,
+                           provider=_problem_provider(problem) or getattr(completion, "provider", "") or "")
         if not completion.choices:
             raise LLMError(tr("The model returned an empty answer. Try again."), retry=True)
         text = (completion.choices[0].message.content or "").strip()
         if not text:
-            raise LLMError(tr("The model returned an empty answer. Try again."), retry=True)
+            raise LLMError(tr("The model returned an empty answer. Try again."), retry=True, provider=getattr(completion, "provider", "") or "")
         yield ("end", text, _tokens(completion.usage), getattr(completion, "provider", "") or "")
         return
 
@@ -207,7 +242,8 @@ def _run(messages, model, max_tokens, temperature, extra, stream):
     for chunk in client.chat.completions.create(stream=True, stream_options={"include_usage": True}, **kwargs):
         problem = getattr(chunk, "error", None)
         if problem:
-            raise LLMError(tr("Model error: {err}", err=_problem_text(problem)), retry=True)
+            raise LLMError(tr("Model error: {err}", err=_problem_text(problem)), retry=True, blame=True,
+                           provider=_problem_provider(problem) or provider or getattr(chunk, "provider", "") or "")
         provider = provider or getattr(chunk, "provider", "") or ""
         if getattr(chunk, "usage", None):
             usage = chunk.usage
@@ -218,14 +254,14 @@ def _run(messages, model, max_tokens, temperature, extra, stream):
                 yield ("delta", piece)
     text = "".join(parts).strip()
     if not text:
-        raise LLMError(tr("The model returned an empty answer. Try again."), retry=True)
+        raise LLMError(tr("The model returned an empty answer. Try again."), retry=True, provider=provider)
     yield ("end", text, _tokens(usage), provider)
 
 
 _fallback_notified = [0.0]
 
 
-def _attempt_model(messages, model, max_tokens, temperature, fast, session, stream, web=False, think=False):
+def _attempt_model(messages, model, max_tokens, temperature, fast, session, stream, web=False, think=False, avoid=()):
     """One request to one model (retried without cache markers if the provider did not accept them)."""
     if not config.API_KEY:
         raise LLMError(tr("The API key is not set. Enter the OpenRouter key in Settings."))
@@ -235,7 +271,7 @@ def _attempt_model(messages, model, max_tokens, temperature, fast, session, stre
     if think:                                 # the "Thinking" button: the model first thinks the answer over (part of the tokens goes on thinking)
         extra["reasoning"] = {"effort": "medium", "exclude": True}
         max_tokens = max_tokens * 3
-    route = _routing(model)
+    route = _routing(model, avoid)
     if route:
         extra["provider"] = route
     if session and not fast:
@@ -245,6 +281,8 @@ def _attempt_model(messages, model, max_tokens, temperature, fast, session, stre
         extra["plugins"] = [{"id": "web", "engine": "exa", "max_results": 5,
                               "search_prompt": "Web search results (use them as facts; do not cite them with markdown links or citation marks):"}]
 
+    if _chosen(model):
+        routing.rows(model)                   # the provider list loads in the background: it tells who answered and who to move to after a failure
     markers = _use_markers(model)
     for attempt in (0, 1):
         started = False
@@ -255,6 +293,7 @@ def _attempt_model(messages, model, max_tokens, temperature, fast, session, stre
                     yield ev
                 else:
                     _served[model] = ev[3] or _served.get(model, "")
+                    _note_provider(model, ev[3])
                     yield ("end", ev[1], ev[2], model)
             return
         except LLMError:
@@ -267,8 +306,73 @@ def _attempt_model(messages, model, max_tokens, temperature, fast, session, stre
                 markers = False
                 continue
             raise _translate(e, model)
-        except openai.OpenAIError as e:
+        except (openai.OpenAIError, httpx.HTTPError) as e:
+            if started and isinstance(e, openai.APIConnectionError):      # the answer was already coming: the connection is fine, the provider broke it off
+                raise LLMError(tr("The model's answer broke off. Try again."), retry=True, blame=True)
             raise _translate(e, model)
+
+
+_away = {}              # (model, chosen provider) -> who answers instead of it
+
+
+def _notify_switch(old, new):
+    events.push("Provider changed: {old} did not answer, {new} is answering. The new provider has its own request cache, so the first answer may cost more.",
+                {"settings": "model"}, "warn", old=old, new=new or "OpenRouter")
+
+
+def _note_provider(model, name):
+    """A notification when another provider answered instead of the chosen one (our retry or OpenRouter itself), and when the chosen one is back.
+    One per change, not one per answer."""
+    choice = _chosen(model)
+    if not choice or not name:
+        return
+    if name.lower().replace(" ", "-") != choice and not routing.rows(model):
+        return                                              # we do not know the name of the chosen one: "Google" and google-vertex are the same
+    key, code = (model, choice), routing.slug(model, name)
+    if code == choice:
+        if _away.pop(key, None):
+            events.push("The chosen provider {name} is answering again. Its request cache starts filling up anew.", {"settings": "model"}, "ok", name=name)
+    elif _away.get(key) != code:
+        _away[key] = code
+        _notify_switch(routing.title(model, choice), name)
+
+
+def _suspect(model, error):
+    """Who to avoid on the retry: the one named in the error, else the one chosen in the settings, else the one that answered last."""
+    skip = routing.down(model)
+    named = routing.slug(model, error.provider) if error.provider else ""
+    return next((c for c in (named, _chosen(model), routing.slug(model, _served.get(model, ""))) if c and c not in skip), "")
+
+
+def _attempt_switching(messages, model, max_tokens, temperature, fast, session, stream, web=False, think=False):
+    """A model request; on a failure: one retry at another provider. If the model has a single provider, the retry goes to it."""
+    first, avoid, code = None, (), ""
+    while True:
+        started = False
+        try:
+            for ev in _attempt_model(messages, model, max_tokens, temperature, fast, session, stream, web, think, avoid):
+                started = started or ev[0] == "delta"
+                yield ev
+            now = _served.get(model, "")
+            if avoid and model == config.MODEL and not _chosen(model) and routing.slug(model, now) != code:      # chosen by name: see _note_provider
+                _notify_switch(routing.title(model, code), now)
+            return
+        except LLMError as e:
+            if not e.retry:
+                raise
+            if first is not None:
+                raise first                                  # the original reason matters, not "no other providers"
+            first = e
+            code = _suspect(model, e) if e.blame or e.provider else ""
+            if e.blame:
+                routing.mark_down(model, code)
+            if code and routing.has_other(model, set(routing.down(model)) | {code}):
+                avoid = (code,)
+            log.warning("%s: %s Retrying%s", model, str(e)[:200], f" without provider {code}" if avoid else "")
+            if started:
+                yield ("reset",)                             # part of the answer was already shown: it is written again
+            elif not code:
+                time.sleep(0.5)                              # no connection to OpenRouter: a short pause is better than an instant retry
 
 
 def cache_probe(model=None):
@@ -325,8 +429,8 @@ def ask_stream(messages, model=None, max_tokens=None, temperature=None, fast=Fal
     session: a shared key for requests of one kind (e.g. "support-nestly-chat"): OpenRouter sends them
              to one provider, and the request cache is not lost.
     stream=False: the whole answer, no pieces (the generator yields only "end").
-    Fallback model (config.FALLBACK_MODEL): if the main one did not answer because of a failure (timeout, 429, 5xx, no provider,
-    empty answer), the same request goes to the fallback. Key and balance errors are not cured by the fallback and are shown at once."""
+    A failure (timeout, 429, 5xx, a broken or empty answer): first a retry at another provider of the same model (_attempt_switching).
+    Fallback model (config.FALLBACK_MODEL): if that did not help either, the same request goes to the fallback. Key and balance errors are not cured by the fallback and are shown at once."""
     model = model or (fast_model() if fast else config.MODEL)
     chain = [model]
     spare = (getattr(config, "FALLBACK_MODEL", "") or "").strip()
@@ -335,9 +439,9 @@ def ask_stream(messages, model=None, max_tokens=None, temperature=None, fast=Fal
     started = False
     for i, name in enumerate(chain):
         try:
-            for ev in _attempt_model(messages, name, max_tokens, temperature, fast, session, stream, web, think):
-                if ev[0] == "delta":
-                    started = True
+            for ev in _attempt_switching(messages, name, max_tokens, temperature, fast, session, stream, web, think):
+                if ev[0] in ("delta", "reset"):
+                    started = ev[0] == "delta"
                 yield ev
             if i:
                 _notify_fallback(model, name)

@@ -479,27 +479,23 @@ def reject(item_id):
 # ---------- summary ----------
 
 def stats(days=30):
+    """Summary of likes and dislikes. Middle scores of the former 10-point scale (4-7) are neither: they are left out of the summary but stay in the file."""
     cutoff = time.time() - days * 86400 if days else 0
     with _lock:
-        rows = [i for i in _load()["items"] if i.get("t", 0) >= cutoff and i.get("score")]      # entries without a score (rules from edits) are not included here
-    with _lock:
-        examples = sum(1 for i in _load()["items"] if _is_example(i))
-    if not rows:
-        return {"count": 0, "avg": None, "dist": [0] * 10, "by_project": [], "low": [], "rows": [], "examples": examples, "good_score": GOOD_SCORE,
-                "pending": [i for i in items(200) if i.get("status") == "pending"]}
-    dist = [0] * 10
+        everything = _load()["items"]
+    liked = lambda i: i["score"] >= GOOD_SCORE
+    rows = [i for i in everything if i.get("t", 0) >= cutoff and i.get("score") and (liked(i) or i["score"] <= BAD_SCORE)]      # entries without a score (rules from edits) are not included here
     by_project = {}
     for i in rows:
-        dist[i["score"] - 1] += 1
-        by_project.setdefault(i.get("project") or "—", []).append(i["score"])
-    low = sorted((i for i in rows if i["score"] <= 5), key=lambda i: -i["t"])[:12]
-    listing = [{"id": i["id"], "t": i.get("t", 0), "score": i["score"], "comment": i.get("comment", ""), "project": i.get("project", ""),
+        by_project.setdefault(i.get("project") or "—", [0, 0])[0 if liked(i) else 1] += 1
+    listing = [{"id": i["id"], "t": i.get("t", 0), "like": liked(i), "comment": i.get("comment", ""), "project": i.get("project", ""),
                 "topic": i.get("topic", ""), "status": i.get("status", ""), "example": _is_example(i)}
-               for i in sorted(rows, key=lambda i: -i.get("t", 0))[:500]]
-    return {"count": len(rows), "avg": round(sum(i["score"] for i in rows) / len(rows), 2), "dist": dist,
-            "rows": listing, "examples": examples, "good_score": GOOD_SCORE,
-            "by_project": sorted(({"project": p, "avg": round(sum(v) / len(v), 2), "count": len(v)} for p, v in by_project.items()), key=lambda r: r["avg"]),
-            "low": low, "pending": [i for i in items(200) if i.get("status") == "pending"]}
+               for i in sorted(rows, key=lambda i: -i.get("t", 0))]
+    likes = sum(map(liked, rows))
+    return {"count": len(rows), "likes": likes, "dislikes": len(rows) - likes, "rows": listing,
+            "examples": sum(1 for i in everything if _is_example(i)),
+            "by_project": sorted(({"project": p, "likes": a, "dislikes": b} for p, (a, b) in by_project.items()), key=lambda r: (-r["dislikes"], r["project"])),
+            "pending": [i for i in items(200) if i.get("status") == "pending"]}
 
 
 # ---------- learning from operator notes ----------

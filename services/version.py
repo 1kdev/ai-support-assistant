@@ -1,3 +1,3 @@
 """Program version. This file is overwritten when an update is published (publish.py); do not edit it by hand."""
-VERSION = "0.3.8"
-COMMIT_NUMBER = 38
+VERSION = "0.3.9"
+COMMIT_NUMBER = 39

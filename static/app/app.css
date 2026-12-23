@@ -1255,6 +1255,9 @@ html { height: 100%; }
 .modal-body { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .m-scroll { flex: 1; min-height: 0; overflow: auto; padding: 30px 42px 28px; }
 .modal-close { top: 16px; right: 16px; z-index: 3; width: 34px; height: 34px; display: grid; place-items: center; font-size: 14px; border-radius: var(--r-md); padding: 0; }
+/* the shared button style (padding 8x18) beats the rule above and moved the cross off centre. The cross is now drawn: the ✕ character sits differently in every font */
+:root[data-theme] body button.modal-close { width: 34px; height: 34px; min-width: 0; min-height: 0; padding: 0; display: grid; place-items: center; font-size: 0; line-height: 1; border-radius: 50%; }
+:root[data-theme] body button.modal-close::before { width: 16px; height: 16px; margin: 0; }
 .pane-head { display: flex; align-items: center; gap: 16px; margin: 0 0 24px; padding-right: 44px; }
 .pane-title { font-family: var(--serif); font-size: 30px; font-weight: 500; letter-spacing: -.015em; margin: 0; padding: 0; line-height: 1.15; }
 .pane-sub { color: var(--muted); font-size: 14px; margin-top: 3px; }
@@ -1355,6 +1358,9 @@ html { height: 100%; }
 .pm-main { flex: 1; min-width: 0; }
 .pm-name { font-weight: 600; font-size: 15px; }
 .pm-id { font-size: 12.5px; color: var(--muted); word-break: break-all; }
+.pm-up { font-size: 12.5px; color: var(--ok); margin-top: 2px; }
+.pm-up.none { color: var(--muted); }
+.pm-up.bad, .pm-badge.bad[data-health] { color: var(--err); }
 .pm-note { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
 .pm-price { flex: none; display: flex; flex-direction: column; gap: 1px; min-width: 150px; text-align: right; font-size: 12px; color: var(--muted); }
 .pm-price b { font-size: 14px; color: var(--text); }
@@ -1533,10 +1539,6 @@ body:has(.modal:not(.hidden), .tu-modal:not(.hidden), .pm:not(.hidden)) :is(#toa
 .prow-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 /* labels (all, chat, date) in list rows: left edge aligned with the text below, one height, no extra padding */
 /* the rating chart and projects are clickable, "Show more" buttons */
-button.fb-bar { background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; position: relative; border-radius: var(--r-sm); }
-button.fb-bar:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
-button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.fb-bar em { font-style: normal; font-size: 11px; color: var(--muted); min-height: 13px; }
 .fb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .fb-chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: var(--r-pill); border: 1px solid var(--border); background: none; font-size: 12.5px; cursor: pointer; color: var(--text); }
 .fb-chip span { color: var(--muted); font-size: 11.5px; }
@@ -1635,12 +1637,16 @@ button.fb-bar.on { background: color-mix(in srgb, var(--accent) 16%, transparent
 .rp-count { display: flex; gap: 8px; align-items: baseline; justify-content: flex-end; }
 .rp-trend.up { color: var(--ok); font-size: 12px; }
 .rp-trend.down { color: var(--muted); font-size: 12px; }
-.fb-top { display: flex; gap: 28px; align-items: flex-end; flex-wrap: wrap; margin: 8px 0 12px; }
-.fb-avg b { display: block; font-size: 46px; line-height: 1; font-family: var(--serif); font-weight: 500; color: var(--c, var(--text)); }
-.fb-bars { display: flex; align-items: flex-end; gap: 6px; height: 84px; flex: 1; min-width: 220px; }
-.fb-bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
-.fb-bar i { display: block; width: 100%; border-radius: 5px 5px 2px 2px; min-height: 2px; }
-.fb-bar span { font-size: 11px; color: var(--muted); }
+.fb-top { display: flex; gap: 12px 28px; align-items: center; flex-wrap: wrap; margin: 8px 0 12px; }
+.fb-total b { display: flex; align-items: center; font-size: 30px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fb-total b::before { width: 22px; height: 22px; margin-right: 9px; }
+.fb-total span { font-size: 12.5px; }
+.fb-total.like b::before, .fb-thumb.like { color: var(--ok); }
+.fb-total.dislike b::before, .fb-thumb.dislike { color: var(--err); }
+.fb-share { flex: 1; min-width: 160px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--err); }
+.fb-share i { display: block; height: 100%; background: var(--ok); }
+.fb-thumb { flex: none; align-self: flex-start; margin-top: 2px; }
+.fb-thumb::before { width: 18px; height: 18px; }
 #tu-review.due { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 600; }
 @media (max-width: 700px) { .rp-row { grid-template-columns: 1fr; } .fb-scale button { padding: 9px 0; } }
 
@@ -1938,8 +1944,6 @@ html, body { touch-action: manipulation; }
 button.danger-fill, :root[data-theme] body button.danger-fill { background: var(--err); color: #fff; }
 
 /* --- --- even paddings in the settings (desktop and phone) --- --- */
-:root[data-theme] body button.fb-bar { padding: 4px 0 6px; min-width: 0; border-radius: 10px; background: none; }
-:root[data-theme] body .fb-bars { min-width: 0; max-width: 100%; }
 :root[data-theme] body .fb-top { margin-right: 0; }
 .m-scroll .pane:not(.hidden) ~ .pane:not(.hidden) { margin-top: 44px; }
 .up-notes { margin-top: 12px; padding: 12px 14px; }

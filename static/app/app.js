@@ -176,6 +176,7 @@ async function askStream(body, onEvent) {
   }
   handle(buffer);
   if (!result) throw new Error(t("The reply was cut off. Please try again."));
+  pollEvents();                                               // the provider or the model changed: show it now, not in 15 seconds
   return result;
 }
 
@@ -1852,17 +1853,51 @@ function svDirty() {
 function svBind(name, kind, render) { (sv.subs[name] = sv.subs[name] || []).push(render); sv.kinds[name] = kind; }
 
 // ---- prices and models ----
-const MODELS = { list: [], recs: {}, loaded: false, source: "", updated: 0, loading: null };
+const MODELS = { list: [], recs: {}, loaded: false, source: "", updated: 0, newSince: 0, loading: null, at: 0 };
+const MODELS_FRESH = 5 * 60000, LIVE_EVERY = 60000;      // the list is re-read after 5 minutes, availability in an open window once a minute
 function loadModels(force) {
-  if (MODELS.loading && !force) return MODELS.loading;
+  if (MODELS.loading && !force && Date.now() - MODELS.at < MODELS_FRESH) return MODELS.loading;
+  MODELS.at = Date.now();
   MODELS.loading = api("GET", "/api/models" + (force ? "?force=1" : "")).then((d) => {
-    Object.assign(MODELS, { list: d.models, recs: d.recs, loaded: true, source: d.source, updated: d.updated });
+    Object.assign(MODELS, { list: d.models, recs: d.recs, loaded: true, source: d.source, updated: d.updated, newSince: d.new_since || 0 });
     document.dispatchEvent(new Event("models-loaded"));
     return d;
   }).catch((e) => { MODELS.loading = null; throw e; });
   return MODELS.loading;
 }
 const modelById = (id) => MODELS.list.find((m) => m.id === id);
+const isNew = (m) => !!MODELS.newSince && (m.created || 0) > MODELS.newSince;
+
+// ---- live availability ----
+// Rounded down only: 99.86% must not turn into "100%"
+const fmtUp = (v) => (v == null ? t("no data") : (v >= 100 ? "100" : (Math.floor(v * 100) / 100).toLocaleString(uiLocale())) + "%");
+const HEALTH = { data: {}, asked: {}, queue: new Set(), timer: 0 };
+function wantHealth(id) {                                // requests are collected into a batch; one model at most once a minute
+  if (!id || Date.now() - (HEALTH.asked[id] || 0) < LIVE_EVERY - 5000) return;
+  HEALTH.asked[id] = Date.now(); HEALTH.queue.add(id);
+  if (!HEALTH.timer) HEALTH.timer = setTimeout(flushHealth, 80);
+}
+function flushHealth() {
+  HEALTH.timer = 0;
+  const ids = [...HEALTH.queue]; HEALTH.queue.clear();
+  for (let i = 0; i < ids.length; i += 20) {
+    const part = ids.slice(i, i + 20);
+    api("GET", "/api/models/health?ids=" + encodeURIComponent(part.join(","))).then((d) => {
+      for (const id of part) HEALTH.data[id] = d.health[id] || HEALTH.data[id] || { uptime: null, total: 0, trouble: 0 };
+      document.querySelectorAll("[data-health]").forEach(paintHealth);
+    }).catch(() => {});
+  }
+}
+function paintHealth(node) {
+  const h = HEALTH.data[node.dataset.health];
+  node.classList.toggle("bad", !!h && h.total > 0 && (h.trouble === h.total || (h.uptime != null && h.uptime < 95)));
+  node.classList.toggle("none", !h || h.uptime == null);
+  if (!h) { node.textContent = t("availability…"); return; }
+  node.textContent = t("availability {n}", { n: fmtUp(h.uptime) }) + (h.trouble ? " · " + t("{n} of {total} failing", { n: h.trouble, total: h.total }) : "");
+  node.title = t("Over the last 30 minutes, at the best provider.") + (h.total ? " " + t("Providers: {n}.", { n: h.total }) : "") + (h.updated ? " " + t("OpenRouter data as of {time}.", { time: clockTime(h.updated) }) : "");
+}
+const clockTime = (sec) => new Date(sec * 1000).toLocaleTimeString(uiLocale());
+function healthTag(id, cls) { const n = el("span", cls); n.dataset.health = id; paintHealth(n); return n; }
 const money = (v) => (v == null ? "—" : v === 0 ? t("free") : "$" + +Number(v).toPrecision(3));
 // A typical request: 7000 input tokens (about half of them a constant part which the cache makes cheaper) and 350 output tokens
 function costPerAnswer(m) {
@@ -1997,6 +2032,7 @@ function fModel(name, purpose, o) {
       chips.append(badge(money(m.in) + " / " + money(m.out), "price"));
       if (m.vision) chips.append(badge(t("images"), "ok"));
       const est = fmtCost(costPerAnswer(m)); if (est) chips.append(badge(est, "est"));
+      chips.append(healthTag(id, "pm-badge")); wantHealth(id);
       info.append(chips);
     }
   };
@@ -2289,17 +2325,22 @@ async function saveNow(name, value, what) {
   } catch (e) { toast(t("Not saved: {error}", { error: e.message }), { kind: "warn" }); }
 }
 function pmChoose(id) { saveNow(PM.field, id, PM.field === "MODEL" ? t("Main model") : PM.field === "FALLBACK_MODEL" ? t("Fallback model") : PM.field === "FAST_MODEL" ? t("Service model") : PM.field === "THINK_MODEL" ? t("Model for \"Thinking\"") : PM.field === "VISION_MODEL" ? t("Model for screenshots") : t("Model")); pmClose(); }
+const tierText = (x) => t("from {n}K tokens: {price}", { n: Math.round(x.from / 1000), price: money(x.in) + " / " + money(x.out) });
+// availability is requested only for the rows visible on the screen
+const pmSeen = new IntersectionObserver((items) => { for (const i of items) if (i.isIntersecting) wantHealth(i.target.dataset.model); }, { root: $("pm-list"), rootMargin: "120px" });
 function pmRow(m, rec) {
   const sel = sv.cur[PM.field] === m.id;
-  const row = el("div", "pm-row" + (sel ? " sel" : ""));
+  const row = el("div", "pm-row" + (sel ? " sel" : "")); row.dataset.model = m.id; pmSeen.observe(row);
   const main = el("div", "pm-main"), name = el("div", "pm-name", m.name);
   for (const b of m.badges || []) name.append(badge(b, ["Quality", "Maximum", "Качество", "Максимум"].includes(b) ? "gold" : ["Cache", "Кэш"].includes(b) ? "ok" : ""));
+  if (isNew(m)) name.append(badge(t("recent"), "gold"));
   if (!rec && m.vision) name.append(badge(t("images"), "ok"));
-  main.append(name, el("div", "pm-id", m.id + (m.ctx ? " · " + fmtCtx(m.ctx) : "")));
+  main.append(name, el("div", "pm-id", m.id + (m.ctx ? " · " + fmtCtx(m.ctx) : "")), healthTag(m.id, "pm-up"));
   if (m.note) main.append(el("div", "pm-note", m.note));
   const price = el("div", "pm-price"), est = fmtCost(costPerAnswer(m));
   price.append(el("b", "", money(m.in) + " / " + money(m.out)), el("span", "", t("input / output, per 1M")));
   if (m.cache_read != null) price.append(el("span", "", t("from cache {price}", { price: money(m.cache_read) })));
+  if (m.tier) price.append(el("span", "", tierText(m.tier)));
   if (est) price.append(el("span", "est", est));
   const btn = el("button", sel ? "" : "primary", sel ? t("Selected model") : t("Choose")); btn.type = "button"; btn.disabled = sel;
   if (sel) btn.dataset.ic = "check";
@@ -2311,8 +2352,9 @@ function pmRender() {
   document.querySelectorAll("#pm-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.pm === PM.tab));
   const q = $("pm-search").value.trim().toLowerCase(), onlyVision = $("pm-vis").checked || PM.purpose === "vision", sort = $("pm-sort").value;
   const list = $("pm-list");
+  pmSeen.disconnect();
   list.replaceChildren();
-  $("pm-sort").parentElement.classList.toggle("hidden", PM.tab === "rec");
+  $("pm-sort").parentElement.classList.toggle("hidden", PM.tab !== "all");
   if (PM.opts.allowEmpty && !q) {
     const row = el("div", "pm-row empty" + (!sv.cur[PM.field] ? " sel" : ""));
     const tile = el("span", "vtile", "↺"); tile.style.setProperty("--h", 220);
@@ -2327,8 +2369,8 @@ function pmRender() {
     items.forEach((m) => list.append(pmRow(m, true)));
     if (!items.length) list.append(el("div", "pm-empty muted", MODELS.loaded ? t("No recommendations. Open \"All models\".") : t("Loading the model list…")));
   } else {
-    items = MODELS.list.filter((m) => (!onlyVision || m.vision) && (!q || (m.id + " " + m.name + " " + m.vendor).toLowerCase().includes(q)));
-    const key = { price: (m) => (m.in ?? 9e9) + (m.out ?? 9e9), new: (m) => -(m.created || 0), name: (m) => m.name.toLowerCase() }[sort];
+    items = MODELS.list.filter((m) => (PM.tab !== "new" || q || isNew(m)) && (!onlyVision || m.vision) && (!q || (m.id + " " + m.name + " " + m.vendor).toLowerCase().includes(q)));
+    const key = { price: (m) => (m.in ?? 9e9) + (m.out ?? 9e9), new: (m) => -(m.created || 0), name: (m) => m.name.toLowerCase() }[PM.tab === "new" ? "new" : sort];
     items = items.slice().sort((a, b) => (key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0));
     items.slice(0, 120).forEach((m) => list.append(pmRow(m, false)));
     if (items.length > 120) list.append(el("div", "pm-empty muted", t("Showing the first 120 of {n}. Refine the search.", { n: items.length })));
@@ -2343,7 +2385,7 @@ function pmRender() {
     }
   }
   const age = MODELS.updated ? new Date(MODELS.updated * 1000).toLocaleString(uiLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-  $("pm-meta").textContent = MODELS.loaded ? (MODELS.source === "offline" ? t("No connection to OpenRouter: a short built-in list is shown.") + " " : t("Models: {n}", { n: MODELS.list.length }) + (age ? " · " + t("updated {age}", { age }) : "") + (MODELS.source === "cache" ? " " + t("(from the saved list)") : "")) : "";
+  $("pm-meta").textContent = MODELS.loaded ? (MODELS.source === "offline" ? t("No connection to OpenRouter: a short built-in list is shown.") + " " : t("Models: {n}", { n: MODELS.list.length }) + (age ? " · " + t("list updated {age}", { age }) : "") + (MODELS.source === "cache" ? " " + t("(from the saved list)") : "")) : "";
 }
 $("pm-close").onclick = pmClose;
 $("pick-modal").addEventListener("mousedown", (e) => { if (e.target === $("pick-modal")) pmClose(); });
@@ -2351,15 +2393,28 @@ document.querySelectorAll("#pm-tabs button").forEach((b) => { b.onclick = () => 
 $("pm-search").oninput = pmRender; $("pm-vis").onchange = pmRender; $("pm-sort").onchange = pmRender;
 $("pm-refresh").onclick = async () => { $("pm-meta").textContent = t("Refreshing…"); try { await loadModels(true); pmRender(); } catch (e) { $("pm-meta").textContent = e.message; } };
 
+// while a picker is open, the list and availability refresh by themselves; the scroll position stays
+setInterval(() => {
+  if (document.hidden) return;
+  if (!$("pick-modal").classList.contains("hidden")) {
+    const before = MODELS.updated;
+    loadModels().then(() => { if (MODELS.updated !== before) { const top = $("pm-list").scrollTop; pmRender(); $("pm-list").scrollTop = top; } }).catch(() => {});
+    const box = $("pm-list").getBoundingClientRect();
+    $("pm-list").querySelectorAll("[data-model]").forEach((r) => { const b = r.getBoundingClientRect(); if (b.bottom > box.top && b.top < box.bottom) wantHealth(r.dataset.model); });
+  } else if (isOpen()) document.querySelectorAll("#modal [data-health]").forEach((n) => { if (n.offsetParent) wantHealth(n.dataset.health); });
+}, LIVE_EVERY);
+
 // ---------- provider choice window ----------
+const PROV = { timer: 0, run: 0 };
+function closeProviders() { $("prov-modal").classList.add("hidden"); clearInterval(PROV.timer); PROV.run++; }
 function openProviders() {
   const model = sv.cur.MODEL;
   $("prov-sub").textContent = model ? t("For model {model}", { model }) : "";
   $("prov-modal").classList.remove("hidden");
   $("prov-list").replaceChildren(el("div", "pm-empty muted", t("Loading providers…")));
-  const choose = (value) => { saveNow("PROVIDER", value, t("Provider")); $("prov-modal").classList.add("hidden"); };
+  const choose = (value) => { saveNow("PROVIDER", value, t("Provider")); closeProviders(); };
   const draw = (rows, error) => {
-    const list = $("prov-list"); list.replaceChildren();
+    const list = $("prov-list"), top = list.scrollTop; list.replaceChildren();
     const cur = sv.cur.PROVIDER || "";
     list.append(el("div", "pm-group", t("How to choose")));
     for (const [value, title, hint] of PROVIDER_CHOICES) {
@@ -2378,22 +2433,41 @@ function openProviders() {
       if (p.explicit_cache) name.append(badge(t("cache by marker"), "ok"));
       else if (p.implicit_cache) name.append(badge(t("automatic cache"), "ok"));
       if (p.regions > 1) name.append(badge(plural(p.regions, "{n} region", "{n} regions", { n: p.regions })));
-      const facts = [p.uptime != null ? t("availability {n}%", { n: Math.round(p.uptime) }) : "", p.speed ? t("≈ {n} tok/s", { n: p.speed }) : "", p.quant ? p.quant : "", p.ctx ? fmtCtx(p.ctx) : ""].filter(Boolean).join(" · ");
-      main.append(name, el("div", "pm-id", facts || p.slug));
+      if (p.trouble) name.append(badge(p.status < 0 || (p.uptime_5m != null && p.uptime_5m < 95) ? t("failing now") : t("failures in 30 min"), "bad"));
+      const up = el("div", "pm-up" + (p.trouble ? " bad" : p.uptime == null && p.uptime_5m == null ? " none" : ""), t("availability: 5 min {a} · 30 min {b} · day {c}", { a: fmtUp(p.uptime_5m), b: fmtUp(p.uptime), c: fmtUp(p.uptime_1d) }));
+      const facts = [p.latency ? t("latency {n} s", { n: (p.latency / 1000).toLocaleString(uiLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }) : "", p.speed ? t("≈ {n} tok/s", { n: p.speed }) : "", p.quant ? p.quant : "", p.ctx ? fmtCtx(p.ctx) : ""].filter(Boolean).join(" · ");
+      main.append(name, up, el("div", "pm-id", facts || p.slug));
       const price = el("div", "pm-price");
       price.append(el("b", "", money(p.in) + " / " + money(p.out)), el("span", "", t("input / output")));
       if (p.cache_read != null) price.append(el("span", "", t("from cache {price}", { price: money(p.cache_read) })));
+      if (p.tier) price.append(el("span", "", tierText(p.tier)));
       const btn = el("button", sel ? "" : "primary", sel ? t("Selected provider") : t("Choose")); btn.type = "button"; btn.disabled = sel;
       row.append(vendorTile(p.name), main, price, btn); row.onclick = () => { if (!sel) choose(p.slug); };
       list.append(row);
     }
-    if (rows && !rows.length) list.append(el("div", "pm-empty muted", t("OpenRouter has no data about the providers of this model.")));
+    if (rows && !rows.length && !error) list.append(el("div", "pm-empty muted", t("OpenRouter has no data about the providers of this model.")));
+    list.scrollTop = top;
   };
-  draw(null);
-  api("GET", "/api/models/providers?model=" + encodeURIComponent(model || "")).then((d) => draw(d.providers)).catch((e) => draw([], t("Could not get the provider list: {error}", { error: e.message })));
+  const run = ++PROV.run;
+  let shown = false;
+  const refresh = () => api("GET", "/api/models/providers?model=" + encodeURIComponent(model || "")).then((d) => {
+    if (run !== PROV.run) return;                         // the window was closed or opened again
+    shown = true; draw(d.providers);
+    const time = clockTime(d.updated);
+    $("prov-meta").textContent = d.stale ? t("OpenRouter did not answer, data as of {time}, refreshed every minute.", { time }) : t("OpenRouter data as of {time}, refreshed every minute.", { time });
+  }).catch((e) => {
+    if (run !== PROV.run) return;
+    if (!shown) draw([], t("Could not get the provider list: {error}", { error: e.message }));
+    $("prov-meta").textContent = t("Could not refresh: {error}", { error: e.message });
+  });
+  $("prov-meta").textContent = t("Loading…");
+  draw(null); refresh();
+  $("prov-refresh").onclick = () => { $("prov-meta").textContent = t("Refreshing…"); refresh(); };
+  clearInterval(PROV.timer);
+  PROV.timer = setInterval(() => { if ($("prov-modal").classList.contains("hidden")) closeProviders(); else if (!document.hidden) refresh(); }, LIVE_EVERY);
 }
-$("prov-close").onclick = () => $("prov-modal").classList.add("hidden");
-$("prov-modal").addEventListener("mousedown", (e) => { if (e.target === $("prov-modal")) $("prov-modal").classList.add("hidden"); });
+$("prov-close").onclick = closeProviders;
+$("prov-modal").addEventListener("mousedown", (e) => { if (e.target === $("prov-modal")) closeProviders(); });
 
 // ---- texts ----
 const fileDirty = () => !!curFile && $("f-text").value !== fileSaved;
@@ -3235,7 +3309,7 @@ const SCOPE = { all: t("all"), chat: t("chat"), email: t("emails"), nestly: "Nes
 async function loadLikedNote() {
   try {
     const d = await api("GET", "/api/feedback?days=30");
-    $("f-liked").textContent = t("Besides the examples from these files, the model also gets your rated answers (rating ") + d.stats.good_score + t(" and above, now ") + d.stats.examples + t(" items). Their list and excluding unneeded ones: \"Rules and ratings\".");
+    $("f-liked").textContent = t("Besides the examples from these files, the model also gets your liked answers (now {n}). Their list and excluding unneeded ones: \"Rules and ratings\".", { n: d.stats.examples });
   } catch (e) { $("f-liked").textContent = ""; }
 }
 // A rule by hand: you write in your own words (Russian is fine), choose where it applies. It is stored in English, translated automatically.
@@ -3260,7 +3334,9 @@ function ruleForm(o) {
   box.append(ta, row, err, el("div", "muted", t("You can write in Russian and at length: the site itself shortens a long remark to a short rule and translates it into English (one cheap request). It will go into every following answer.")));
   return box;
 }
-const fbFilter = { project: "", score: 0, range: "all" };     // what is selected in the ratings: project, one rating or a range
+const fbFilter = { project: "", range: "all" };     // what is selected in the ratings: project and likes or dislikes
+const FB_RANGES = [["all", "Any"], ["like", "Liked"], ["dislike", "Disliked"]];
+const fbIn = (range) => (r) => range === "all" || r.like === (range === "like");
 function openListModal(title, sub, fill) {
   $("lm-title").textContent = title; $("lm-sub").textContent = sub || "";
   const tools = $("lm-tools"), list = $("lm-list");
@@ -3326,59 +3402,52 @@ async function loadFeedbackPane() {
   { const ac = card("shield", t("Rules check"), t("The site itself finds contradictions between rules and the rule files, duplicates, rules in the wrong group and mismatches with the knowledge base. You can delete everything found at once or one by one.")); const abtn = pbtn(t("Check rules"), "check", () => auditModal(), "up-btn"); const w = el("div", "sc-ctl"); w.append(abtn); ac.querySelector(".sc-body").append(w); body.append(ac); }
   await loadEditsSection(body);
 
-  // ratings: the chart and projects are clickable, the list is cut to 5 with a "View more" button
+  // ratings: projects are clickable, the list is cut to 5 with a "View more" button
   const st = d.stats, stats = psec(t("Ratings for 30 days"));
-  if (!st.count) stats.append(el("div", "pempty", t("No ratings yet. A rating without text is saved too: it goes into the statistics, and with a rating of ") + st.good_score + t(" and above the answer becomes a style sample.")));
+  if (!st.count) stats.append(el("div", "pempty", t("No ratings yet. A rating without text is saved too: it goes into the statistics, and a liked answer becomes a style sample.")));
   else {
     const F = fbFilter;
     const all = st.rows || [];
     const byProject = (rows) => (F.project ? rows.filter((r) => (r.project || "—") === F.project) : rows);
-    const inRange = (r) => F.score ? r.score === F.score : F.range === "low" ? r.score <= 5 : F.range === "high" ? r.score >= st.good_score : true;
-    const scoped = byProject(all);
-    const avgOf = (rows) => rows.length ? Math.round(10 * rows.reduce((a, r) => a + r.score, 0) / rows.length) / 10 : 0;
+    const scoped = byProject(all), likes = scoped.filter((r) => r.like).length, dislikes = scoped.length - likes;
     const top = el("div", "fb-top");
-    const avg = el("div", "fb-avg"); avg.append(el("b", "", String(avgOf(scoped))), el("span", "muted", t("average out of 10 · ") + plural(scoped.length, "{n} rating", "{n} ratings", { n: scoped.length }) + (F.project ? " · " + F.project : t(" · all projects"))));
-    avg.style.setProperty("--c", scoreColor(Math.max(1, Math.round(avgOf(scoped)))));
-    const dist = Array.from({ length: 10 }, (_, i) => scoped.filter((r) => r.score === i + 1).length), max = Math.max(...dist, 1);
-    const bars = el("div", "fb-bars");
-    dist.forEach((n, i) => {
-      const col = el("button", "fb-bar" + (F.score === i + 1 ? " on" : "")); col.type = "button";
-      const fill = el("i"); fill.style.height = Math.round((n / max) * 100) + "%"; fill.style.background = scoreColor(i + 1);
-      col.title = t("Rating ") + (i + 1) + ": " + n + (n ? t(". Click to show them") : "");
-      col.append(el("em", "", n ? String(n) : ""), fill, el("span", "", String(i + 1)));
-      col.onclick = () => { F.score = F.score === i + 1 ? 0 : i + 1; loadFeedbackPane(); };
-      bars.append(col);
-    });
-    top.append(avg, bars); stats.append(top);
-    // projects: a click selects the project, and the chart, the average and the list are calculated for it
+    const total = (icon, cls, n, label) => {
+      const box = el("div", "fb-total " + cls), num = el("b", "", String(n)); num.dataset.ic = icon;
+      box.append(num, el("span", "muted", label)); return box;
+    };
+    const share = el("div", "fb-share"), part = el("i"); part.style.width = (scoped.length ? (100 * likes) / scoped.length : 0) + "%"; share.append(part);
+    share.title = t("Likes: {n} of {total}", { n: likes, total: scoped.length });
+    top.append(total("thumbs-up", "like", likes, t("liked")), total("thumbs-down", "dislike", dislikes, t("disliked")), share); stats.append(top);
+    // projects: a click selects the project, and the numbers and the list are calculated for it
     if (st.by_project.length > 1 || F.project) {
       const pr = el("div", "fb-chips");
       const chip = (label, value, sub) => {
         const b = el("button", "fb-chip" + ((F.project || "") === value ? " on" : ""), label); b.type = "button";
-        b.append(el("span", "", sub)); b.onclick = () => { F.project = value; F.score = 0; loadFeedbackPane(); };
+        b.append(el("span", "", sub)); b.onclick = () => { F.project = value; loadFeedbackPane(); };
         return b;
       };
-      pr.append(chip(t("All projects"), "", avgOf(all) + " · " + all.length));
-      for (const p of st.by_project) pr.append(chip(p.project, p.project, p.avg + " · " + p.count));
+      pr.append(chip(t("All projects"), "", st.likes + " / " + st.dislikes));
+      for (const p of st.by_project) pr.append(chip(p.project, p.project, p.likes + " / " + p.dislikes));
       stats.append(pr);
     }
-    // quick choice: all, low, high
+    // quick choice: all, likes, dislikes
     const seg = el("div", "fb-seg");
-    for (const [k, label] of [["all", t("Any")], ["low", t("Low (up to 5)")], ["high", t("High (") + st.good_score + "+)"]]) {
-      const b = el("button", (!F.score && F.range === k) ? "on" : "", label); b.type = "button";
-      b.onclick = () => { F.range = k; F.score = 0; loadFeedbackPane(); }; seg.append(b);
+    for (const [k, label] of FB_RANGES) {
+      const b = el("button", F.range === k ? "on" : "", t(label)); b.type = "button";
+      b.onclick = () => { F.range = k; loadFeedbackPane(); }; seg.append(b);
     }
     stats.append(seg);
-    stats.append(el("div", "psec-hint", t("Ratings ") + st.good_score + t(" and above (now ") + st.examples + t(" items) are mixed into the model's context as samples of a good answer, no remark is needed for that. An unneeded sample can be excluded with the button in the row.")));
+    stats.append(el("div", "psec-hint", t("Liked answers (now {n}) are mixed into the model's context as samples of a good answer, no remark is needed for that. An unneeded sample can be excluded with the button in the row.", { n: st.examples })));
 
-    const rowsNow = scoped.filter(inRange);
+    const rowsNow = scoped.filter(fbIn(F.range));
     const ratingRow = (it) => {
       const row = el("div", "prow"), main = el("div", "prow-main");
-      const chip = el("span", "score-chip", "★ " + it.score); chip.style.setProperty("--c", scoreColor(it.score));
+      const chip = el("span", "fb-thumb " + (it.like ? "like" : "dislike")); chip.dataset.ic = it.like ? "thumbs-up" : "thumbs-down";
+      chip.title = it.like ? t("Liked") : t("Disliked"); chip.setAttribute("role", "img"); chip.setAttribute("aria-label", chip.title);
       const sub = (it.topic ? topicTitle(it.topic) + " · " : "") + (it.project || "—") + " · " + fmtWhen(it.t) + (it.status === "rule_added" ? t(" · became a rule") : "");
       main.append(el("div", "prow-title" + (it.comment ? "" : " muted"), it.comment || t("(no remark)")), el("div", "prow-sub", sub));
       row.append(chip, main);
-      if (it.score >= st.good_score) {
+      if (it.like) {
         const b = pbtn(it.example ? t("Style sample ✓") : t("Not a sample"), "", async () => {
           try { const r = await api("POST", "/api/feedback/" + it.id + "/example", { on: !it.example }); it.example = r.example; b.textContent = it.example ? t("Style sample ✓") : t("Not a sample"); b.classList.toggle("off", !it.example); }
           catch (e) { toast(e.message, { kind: "warn" }); }
@@ -3396,9 +3465,9 @@ async function loadFeedbackPane() {
         const seg2 = el("div", "fb-seg");
         const draw = () => {
           seg2.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.k === r.range));
-          list.replaceChildren(...rowsNow.filter((x) => r.range === "low" ? x.score <= 5 : r.range === "high" ? x.score >= st.good_score : true).map(ratingRow));
+          list.replaceChildren(...rowsNow.filter(fbIn(r.range)).map(ratingRow));
         };
-        for (const [k, label] of [["all", t("Any")], ["low", t("Low")], ["high", t("High")]]) { const b = el("button", "", label); b.type = "button"; b.dataset.k = k; b.onclick = () => { r.range = k; draw(); }; seg2.append(b); }
+        for (const [k, label] of FB_RANGES) { const b = el("button", "", t(label)); b.type = "button"; b.dataset.k = k; b.onclick = () => { r.range = k; draw(); }; seg2.append(b); }
         tools.append(seg2); draw();
       });
     }, "more-btn"));
@@ -3989,7 +4058,10 @@ notifBadge();
 // background server events (backup, quality check, balance) arrive here
 let lastEvent = 0, firstEvents = true;
 try { lastEvent = Number(sessionStorage.getItem("lastEvent") || 0); firstEvents = !lastEvent; } catch (e) {}   // a page reload does not show the same notifications again
+let eventsBusy = false;
 async function pollEvents() {
+  if (eventsBusy) return;                                       // two polls at once would show the same notification twice
+  eventsBusy = true;
   try {
     const d = await api("GET", "/api/events?since=" + lastEvent);
     const now = Date.now() / 1000;
@@ -4001,6 +4073,7 @@ async function pollEvents() {
     firstEvents = false;
     try { sessionStorage.setItem("lastEvent", String(lastEvent)); } catch (e) {}
   } catch (e) { /* the server is unavailable: we will try later*/ }
+  finally { eventsBusy = false; }
 }
 setInterval(pollEvents, 15000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollEvents(); });

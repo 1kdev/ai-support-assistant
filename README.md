@@ -30,6 +30,7 @@ The interface is available in **English and Russian**. Switch it under *Settings
 - **Learning from ratings.** "Rate reply" turns an operator's remark into a rule (`rules/learned.md`) for the next replies.
 - **Reply checks.** Filters remove invented links, "we'll pass it to the developers" promises and redundant greetings, and watch language and length.
 - **Answer cache.** A saved good reply is returned instantly for a similar question: no model call, no cost.
+- **Provider failover.** An error, a timeout or a broken answer is retried at another OpenRouter provider and the operator sees a notification. Models, prices and availability come live from OpenRouter.
 - **Training.** A model writes customer-style questions, the AI answers, a judge model checks the answer against rules and knowledge base.
 
 | Rules learned from ratings | Cache of approved replies | Training |
