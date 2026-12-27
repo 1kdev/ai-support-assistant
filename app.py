@@ -19,7 +19,7 @@ from services import updater, backup, balance, events, history, jobs, llm_client
 from study import assistant                                                       # the "Assistant" section
 from services import attribution
 from services.i18n import tr
-from support import cache, chat_log, kb_search, chat_meta, checks, edits, feedback, projects, prompt_builder, report, rewrite, stale, textsub, ticket, topic   # customer answers
+from support import cache, chat_log, kb_search, chat_meta, checks, edits, feedback, grounds, projects, prompt_builder, report, rewrite, stale, textsub, ticket, topic   # customer answers
 
 updater.apply_seed()   # first update set-up from data/update_seed.json (if it exists)
 settings.load()   # settings from the UI on top of config.py
@@ -180,8 +180,9 @@ def _suspects(messages, answer, approved=""):
     return checks.unsupported_facts(answer, seen, approved)
 
 
-def _model_stream(messages, mode, session, stream, clock=None, web=False, think=False, items=0):
+def _model_stream(messages, mode, session, stream, clock=None, web=False, think=False, items=0, notes=None):
     """One request to the main model. A generator: yields ("delta", text), at the end returns (text, tokens).
+    notes: a list that receives the lines of the hidden grounds block (None: the block was not requested).
 
     The first characters are held back until it is clear that the model did not answer UNKNOWN_MARK: such an answer
     is not shown to the operator, the request is repeated with the whole knowledge base instead."""
@@ -189,10 +190,16 @@ def _model_stream(messages, mode, session, stream, clock=None, web=False, think=
     clock.setdefault("start", time.perf_counter())
     mark, held, state = config.UNKNOWN_MARK, "", None      # state: None = not clear yet, True = UNKNOWN_MARK, False = a normal answer
     end = None
+    screen = grounds.Stream()                              # the grounds block never reaches the screen
+    room = prompt_builder.answer_tokens(mode, items) + (grounds.TOKENS if notes is not None else 0)
     model = (getattr(config, "THINK_MODEL", "") or None) if think else None      # "Thinking": the answer can be given to a stronger model
-    for ev in llm_client.ask_stream(messages, model=model, max_tokens=prompt_builder.answer_tokens(mode, items), session=session, stream=stream, web=web, think=think):
+    for ev in llm_client.ask_stream(messages, model=model, max_tokens=room, session=session, stream=stream, web=web, think=think):
+        if ev[0] == "delta" and notes is not None:
+            ev = ("delta", screen.feed(ev[1]))
+            if not ev[1]:
+                continue
         if ev[0] == "reset":                                   # the fallback model started writing the answer
-            held, state = "", None
+            held, state, screen = "", None, grounds.Stream()
             yield ("reset",)
         elif ev[0] == "end":
             end = ev
@@ -207,9 +214,12 @@ def _model_stream(messages, mode, session, stream, clock=None, web=False, think=
                 if not state:
                     clock.setdefault("first", time.perf_counter())
                     yield ("delta", held)
-    if state is None and end and not end[1].lstrip().startswith(mark):
-        yield ("delta", end[1])                                # a very short answer, as a whole
-    return end[1], end[2], end[3]
+    text = end[1]
+    if notes is not None:
+        text, notes[:] = grounds.split(text)
+    if state is None and not text.lstrip().startswith(mark):
+        yield ("delta", text)                                  # a very short answer, as a whole (or the grounds block was not closed)
+    return text, end[2], end[3]
 
 
 _SHOT_WORDS = re.compile(r"screenshot|скриншот|скрин|captura|capture d|ekran görüntü|tangkapan layar|لقطة", re.I)
@@ -374,6 +384,8 @@ def _answer_events(data, stream=True):
                 extra_tokens.append(web_tokens)
             except Exception as e:
                 app.logger.warning("Web search failed: %s", e)
+    ctx["with_grounds"] = bool(getattr(config, "GROUNDS", True)) and mode in ("chat", "email") and not note
+    notes = [] if ctx["with_grounds"] else None
     messages, search, used = prompt_builder.build_messages(mode, group, project, question, language=lang, note=note,
                                                            history=history_pairs, ranked=ranked or False, reply_to=reply_to, skip_titles=skip_titles, **ctx)
     sources = (messages[0].get("meta") or {}).get("sources", [])
@@ -383,7 +395,7 @@ def _answer_events(data, stream=True):
     clock = {}
     t_prep = time.perf_counter() - t0                  # everything before the model request: language, screenshot, knowledge base search
     try:
-        answer, tokens, used_model = yield from _model_stream(messages, mode, session, stream, clock, think=think, items=n_items)
+        answer, tokens, used_model = yield from _model_stream(messages, mode, session, stream, clock, think=think, items=n_items, notes=notes)
         main_input = tokens["prompt_tokens"]
         for extra in extra_tokens:                     # service requests (client goal, web search) are part of the answer cost
             tokens = {k: tokens[k] + (extra or {}).get(k, 0) for k in tokens}
@@ -396,7 +408,7 @@ def _answer_events(data, stream=True):
                                                               history=history_pairs, ranked=ranked or False, wide=True, reply_to=reply_to, skip_titles=skip_titles, **ctx)
             sources = (messages[0].get("meta") or {}).get("sources", [])
             prompt_parts = (messages[0].get("meta") or {}).get("parts", [])
-            answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think, items=n_items)
+            answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think, items=n_items, notes=notes)
             tokens = {name: tokens[name] + again[name] for name in tokens}
             main_input = again["prompt_tokens"]
         # the client keeps writing and the answer repeats the earlier advice in other words: we ask once for a new one, based on the current message
@@ -407,11 +419,13 @@ def _answer_events(data, stream=True):
                 yield ("reset",)
                 messages, _, used = prompt_builder.build_messages(mode, group, project, question, language=lang, note=note,
                                                                   history=history_pairs, ranked=ranked or False, reply_to=reply_to, avoid=avoid, skip_titles=skip_titles, **ctx)
-                answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think, items=n_items)
+                answer, again, used_model = yield from _model_stream(messages, mode, session, stream, think=think, items=n_items, notes=notes)
                 tokens = {name: tokens[name] + again[name] for name in tokens}
                 main_input = again["prompt_tokens"]
         # Guard: the main model checks the answer and only flags remarks for the operator. The shown answer is not rewritten: rewriting spoiled good answers.
         verdict, verify_input, verify_why = [], 0, ""
+        # the quotes are checked against the request the model answered last
+        base = grounds.check(notes, (messages[0].get("meta") or {}).get("corpus", ""), client_text) if notes else None
         if mode in ("chat", "email") and getattr(config, "VERIFY_ANSWERS", True) and config.UNKNOWN_MARK not in answer:
             verify_why = _why_verify(messages, answer, note, ctx.get("kind", ""), prompt_builder.approved_text(group, project))
         if verify_why:
@@ -437,6 +451,8 @@ def _answer_events(data, stream=True):
                 verify_input = v_tokens["prompt_tokens"]
             except llm_client.LLMError as e:
                 app.logger.warning("Answer check failed: %s", e)
+        if base and config.UNKNOWN_MARK not in answer:
+            verdict = list(verdict or []) + grounds.warnings(base)
         # the chat length is outside the operator's range: we ask for one rewrite (models often write longer than asked)
         fit = ""            # what the length fitting did: "" not needed, rewritten, rejected (the rewrite did not fit), error
         if mode == "chat" and getattr(config, "LENGTH_REWRITE", True) and config.UNKNOWN_MARK not in answer:
@@ -489,7 +505,7 @@ def _answer_events(data, stream=True):
                                                                 f"Return the FULL email again with all {n_items} numbered answers in order: keep every existing answer and the template parts exactly as they are, "
                                                                 f"add a short concrete answer for the missing number(s) using only the knowledge base, never leave a bare number."}],
                         max_tokens=prompt_builder.answer_tokens(mode, n_items), temperature=0, session=session)
-                    full = checks.strip_handoff(checks.strip_hedge(full.strip()))
+                    full = checks.strip_handoff(checks.strip_hedge(grounds.split(full)[0].strip()))
                     if full and config.UNKNOWN_MARK not in full and len(checks.missing_items(full, n_items)) < len(lost):
                         answer = full
                     fix_tokens = {k: (fix_tokens or {}).get(k, 0) + more.get(k, 0) for k in more}
@@ -554,8 +570,14 @@ def _answer_events(data, stream=True):
 
     if note and config.UNKNOWN_MARK not in answer and getattr(config, "LEARN_FROM_NOTES", True) and not data.get("_test"):
         _BG.submit(feedback.learn_from_note, project, client_text, note, answer)    # a general fact from the note becomes a rule
+    if base and base["missing"] and not data.get("_test"):
+        try:
+            report.add_missing(mode, project, client_text, base["missing"])
+        except OSError as e:
+            app.logger.warning("Knowledge-base gap not recorded: %s", e)
     yield ("result", {
         "source": "model",
+        "grounds": base,                                   # facts with quotes, conclusions and gaps; None: there was no block
         "timing": timing,
         "answer": answer,
         "unknown": config.UNKNOWN_MARK in answer,
@@ -943,7 +965,32 @@ def api_feedback_reject(item_id):
 @app.get("/api/report")
 def api_report():
     days = request.args.get("days", 30, type=int)
-    return jsonify({"topics": report.topics(days), "gaps": report.gaps(days)})
+    return jsonify({"topics": report.topics(days), "gaps": report.gaps(days), "missing": report.missing()})
+
+
+@app.post("/api/report/missing/<item_id>/close")
+def api_report_missing_close(item_id):
+    return jsonify({"closed": report.close_missing(item_id)})
+
+
+@app.post("/api/report/missing/<item_id>/fact")
+def api_report_missing_fact(item_id):
+    """The operator writes the missing fact once: it becomes a FACT rule and the gap is closed."""
+    data = request.get_json(silent=True) or {}
+    item = next((i for i in report.missing(500) if i["id"] == item_id), None)
+    if not item:
+        return error(tr("This gap is already closed. Refresh the list."), 404)
+    if usage.summary()["limit_reached"]:
+        return error(tr("Token limit reached. Model requests are stopped."), 429)
+    try:
+        rule, tokens = feedback.add_fact(item["project"], str(data.get("text") or ""), bool(data.get("whole_group")))
+    except ValueError as e:
+        return error(str(e))
+    report.close_missing(item_id)
+    out = {"rule": rule}
+    if tokens:
+        out["usage"] = _spend(tokens, llm_client.fast_model())
+    return jsonify(out)
 
 
 @app.post("/api/report/resolve")

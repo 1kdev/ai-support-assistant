@@ -677,6 +677,7 @@ statToggle($("tokens"), statsText(r.tokens, r.seconds, fromCache, r.timing) + (r
     $("used-text").textContent = used.map((q) => "• " + q).join("\n");
   }
   discClose();
+  showGrounds(r);
   $("cached-block").classList.toggle("hidden", !fromCache);
   $("cached-question").textContent = r.cached_question || "";
   $("retry").classList.toggle("hidden", !fromCache);
@@ -703,6 +704,26 @@ statToggle($("tokens"), statsText(r.tokens, r.seconds, fromCache, r.timing) + (r
   runCheck();
   $("result").classList.remove("hidden");
   convBottom();
+}
+
+// "What the reply stands on": facts with quotes (checked by code), the model's conclusions and what the knowledge base lacks
+function showGrounds(r) {
+  const g = r.grounds || {}, facts = g.facts || [], derived = g.derived || [], missing = g.missing || [], bad = g.bad || [], retold = g.retold || [];
+  $("grounds-block").classList.toggle("hidden", !(facts.length || retold.length || derived.length || missing.length || bad.length));
+  $("grounds-title").textContent = t("What the reply stands on: facts {n}", { n: facts.length + retold.length }) + (derived.length ? t(", conclusions {n}", { n: derived.length }) : "")
+    + (missing.length ? t(", not in the base {n}", { n: missing.length }) : "") + (bad.length ? t(", quotes not found {n}", { n: bad.length }) : "");
+  const box = el("div");
+  const row = (kind, text, cls) => { const x = el("div", "gr-row"); x.append(el("div", "gr-kind" + (cls || ""), kind), el("div", "", text)); box.append(x); return x; };
+  for (const d of derived) {
+    const x = row(d.ok ? t("The model's conclusion, check it") : t("Conclusion without confirmed grounds"), d.text, d.ok ? "" : " bad");
+    for (const q of d.quotes) x.append(el("div", "gr-quote", "\u201c" + q + "\u201d"));
+  }
+  for (const q of bad) row(t("Quote not found in the sources: check this part of the reply"), q, " bad");
+  for (const m of missing) row(t("Not in the knowledge base (added to Reports)"), m);
+  for (const f of facts) row(t("Fact from the sources"), f);
+  for (const x of retold) row(t("Retold fact, compare with the source"), x.quote).append(el("div", "gr-quote", t("In the source: ") + "\u201c" + x.source + "\u201d"));
+  $("grounds-text").replaceChildren(box);
+  if (bad.length || derived.some((d) => !d.ok)) { const b = $("grounds-block"); b.classList.add("open"); b.querySelector(".disc-btn").setAttribute("aria-expanded", "true"); }
 }
 
 // collapsible hints under the question: a click slides the text out, another click slides it in
@@ -1795,11 +1816,11 @@ const PANE_DEFS = [
   ["study", "bulb", t("Assistant"), t("Model and reply length of the \"Assistant\" section")],
   ["cache", "database", t("Cache and limit"), t("Saved replies and the spending limit")],
   ["feedback", "star", t("Rules and ratings"), t("Reply ratings and the rules that grew out of them")],
-  ["stale", "clock", t("Outdated replies"), t("Saved replies that may have gone stale after the knowledge base was edited")],
+  ["stale", "clock", t("Saved reply check"), t("Whether they still match the knowledge base after your changes")],
   ["quality", "check", t("Quality check"), t("Reply regression and a check against FACT rules")],
   ["report", "list", t("Report"), t("Request topics and unanswered questions")],
   ["stats", "chart", t("Statistics"), t("Tokens, spending and charts")],
-  ["update", "download", t("Update"), t("Installing a new version from an archive")],
+  ["update", "download", t("Update"), t("A new version is installed with one button")],
   ["backup", "archive", t("Backups"), t("Copies of data and texts, cache export")],
   ["look", "palette", t("Appearance"), t("Colors, style and look of the interface")],
   ["texts", "file", t("Texts"), t("Role, rules, templates and examples")],
@@ -3373,6 +3394,7 @@ async function loadFeedbackPane() {
   const ruleRow = (r) => {
     const row = el("div", "prow"), main = el("div", "prow-main"), tags = el("div", "prow-tags");
     tags.append(el("span", "pm-badge", SCOPE[r.group] || r.group), el("span", "pm-badge", SCOPE[r.mode] || r.mode));
+    for (const p of r.projects || []) tags.append(el("span", "pm-badge gold", p));      // the rule is limited to these projects
     if (r.date) tags.append(el("span", "muted", r.date));
     const text = el("div", "prow-title", r.text);
     main.append(tags, text);
@@ -3538,14 +3560,14 @@ async function loadUpdatePane() {
     if (n) {
       const list = el("div", "up-files");
       for (const f of plan.files) { const r = el("div", "up-file"); r.append(el("span", "pm-badge " + (f.status === "new" ? "ok" : ""), f.status === "new" ? t("new") : t("changed")), el("code", "", f.path), f.note ? el("span", "muted", f.note) : document.createTextNode("")); list.append(r); }
-      out.push(list);
+      const files = el("details", "up-more"); files.append(el("summary", "", t("Which files will change (") + n + ")"), list);
       const go = pbtn(t("Install and restart the site"), "download", async () => {
         if (!confirm(t("Install the update? The old files will be saved to the backups folder, and the site will restart for a few seconds."))) return;
         go.disabled = true; go.textContent = t("Installing…");
         try { const r = await upCall("/api/update/apply", { token: plan.token }); upWaitRestart(t("Update installed (files: ") + r.applied + t("). The site is restarting…")); }
         catch (e) { result.append(el("div", "fb-res warn", e.message)); go.disabled = false; go.textContent = t("Install and restart the site"); }
       }, "primary up-btn");
-      out.push(go);
+      out.splice(1, 0, go); out.push(files);
     }
     result.replaceChildren(...out);
   }
@@ -3616,8 +3638,53 @@ async function loadUpdatePane() {
   const rvCtl = rv.querySelector(".sc-ctl");
   if (rvCtl) { rvCtl.classList.add("rv-ctl"); rvCtl.prepend(rvSend, rvSave, rvGet); } else rv.querySelector(".sc-body").append(rvSend, rvSave, rvGet);
 
-  body.append(ver, avail, gh, auto, rv, file, back);
+  const extra = el("details", "up-more"); extra.append(el("summary", "", t("More: update source, install from a file, send for review")), gh, file, rv);
+  extra.open = !configured;                   // no key yet: the setup is visible at once
+  body.append(avail, ver, auto, back, extra);
   if (configured) runCheck();                 // when the section opens we check at once: nothing to press
+}
+
+// ---------- Compact lists: one line per record, details on click ----------
+function foldRow(title, sub, tags, fill, group) {
+  const d = document.createElement("details"); d.className = "fold"; if (group) d.name = group;       // one record of a group is open at a time
+  const h = document.createElement("summary"), t = el("div", "fold-text");
+  t.append(el("div", "fold-title", title), el("div", "prow-sub", sub)); h.append(t, ...(tags || []));
+  const body = el("div", "fold-body"); let done = false;
+  d.ontoggle = () => { if (d.open && !done) { done = true; fill(body, h, d); } };
+  d.append(h, body); return d;
+}
+function shortList(items, make, first = 5) {
+  const box = el("div", "fold-list"); let shown = 0;
+  const more = pbtn("", "chevron-down", () => add(10), "ed-more");
+  const add = (n) => {
+    for (const it of items.slice(shown, shown + n)) box.insertBefore(make(it), more);
+    shown = Math.min(items.length, shown + n);
+    more.textContent = t("Show more (") + (items.length - shown) + ")"; more.classList.toggle("hidden", shown >= items.length);
+  };
+  box.append(more); add(first); return box;
+}
+// Translation into the interface language by the service model. Ready translations are kept in the browser: the same text is not paid for twice
+function foreign(text) {
+  const letters = (text || "").match(/\p{L}/gu) || [], own = I18N.lang === "ru" ? /[а-яё]/i : /[a-z]/i;
+  return letters.length > 0 && letters.filter((c) => own.test(c)).length <= letters.length / 2;
+}
+async function translated(text) {
+  text = (text || "").trim(); if (!text) return text;
+  const key = I18N.lang + ":" + text;
+  let cache = {}; try { cache = JSON.parse(localStorage.getItem("trCache") || "{}"); } catch (e) { /* empty cache */ }
+  if (cache[key]) return cache[key];
+  const r = await api("POST", "/api/answer/rewrite", { action: "translate", answer: text, mode: "chat" });
+  if (r.usage) renderUsage(r.usage);
+  const keys = Object.keys(cache); for (const k of keys.slice(0, Math.max(0, keys.length - 79))) delete cache[k];
+  cache[key] = r.text; try { localStorage.setItem("trCache", JSON.stringify(cache)); } catch (e) { /* storage is full */ }
+  return r.text;
+}
+function twoCols(leftName, left, rightName, right) {
+  const g = el("div", "two-cols");
+  for (const [name, node, cls] of [[leftName, left, "old"], [rightName, right, "new"]]) {
+    const c = el("div", "two-col " + cls), box = el("div", "two-text"); box.append(node); c.append(el("div", "two-name", name), box); g.append(c);
+  }
+  return g;
 }
 
 // ---------- Your answer edits ----------
@@ -3639,78 +3706,109 @@ async function loadEditsSection(body) {
   let d;
   try { d = await api("GET", "/api/edits"); } catch (e) { return; }
   const st = d.stats, sec = psec(t("Your answer edits"), st.sent
-    ? t("Answers sent: ") + st.sent + t(", of which you edited: ") + st.edited + " (" + st.rate + t("%). The model's draft is compared with what you copied. Tokens are not spent until you press the button.")
-    : t("When you correct an answer and copy it, a comparison of the draft with the sent text will appear here, and repeated edits can be turned into rules."));
-  if (st.new) {
-    sec.append(pbtn(t("Find rules in edits (") + st.new + ")", "sparkles", async (e) => {
+    ? t("You edited ") + st.edited + t(" of ") + st.sent + t(" replies. Click a line to see what the bot wrote and what you sent.")
+    : t("When you edit a reply and copy it, the before and after will appear here."));
+  const jobs = el("div", "job-list");
+  const job = (title, hint, name, icon, run) => {
+    const row = el("div", "job"), t = el("div", "fold-text"); t.append(el("div", "fold-title", title), el("div", "prow-sub", hint));
+    row.append(t, pbtn(name, icon, async (e) => {
       const b = e.currentTarget; b.disabled = true; b.textContent = t("Going through…");
-      try {
-        const r = await api("POST", "/api/edits/analyze", {}); if (r.usage) renderUsage(r.usage);
-        const added = (r.proposals || []).filter((p) => p.status === "rule_added").length, wait = (r.proposals || []).filter((p) => p.status === "pending").length;
-        toast(!(r.proposals || []).length ? t("No repeated habits found") : (added ? t("New rules: ") + added : "") + (added && wait ? ", " : "") + (wait ? t("waiting for a decision: ") + wait : ""), { kind: "ok", target: { settings: "feedback" } });
-        loadFeedbackPane();
-      } catch (x) { toast(x.message, { kind: "warn" }); b.disabled = false; b.textContent = t("Find rules in edits (") + st.new + ")"; }
-    }, "primary"));
-  }
-  const items = d.items.slice(0, 30), rest = el("div", "ed-rest hidden");
-  items.forEach((it, i) => {
-    const row = el("div", "prow"), main = el("div", "prow-main");
-    main.append(el("div", "prow-sub", (it.topic ? topicTitle(it.topic) + " · " : "") + it.project + " · " + fmtWhen(it.t) + t(" · matched ") + it.ratio + "%" + (it.status === "used" ? t(" · processed") : "")), wordDiff(it.original, it.final));
-    row.append(main); row.style.alignItems = "flex-start"; (i ? rest : sec).append(row);
+      try { await run(); loadFeedbackPane(); } catch (x) { toast(x.message, { kind: "warn" }); b.disabled = false; b.textContent = name; }
+    }));
+    jobs.append(row);
+  };
+  if (st.new) job(t("Teach the bot from your edits"), t("New edits: ") + st.new + t(". The bot will find what you keep correcting and suggest rules."), t("Find rules"), "sparkles", async () => {
+    const r = await api("POST", "/api/edits/analyze", {}); if (r.usage) renderUsage(r.usage);
+    const added = (r.proposals || []).filter((p) => p.status === "rule_added").length, wait = (r.proposals || []).filter((p) => p.status === "pending").length;
+    toast(!(r.proposals || []).length ? t("No repeated habits found") : (added ? t("New rules: ") + added : "") + (added && wait ? ", " : "") + (wait ? t("waiting for a decision: ") + wait : ""), { kind: "ok", target: { settings: "feedback" } });
   });
-  if (items.length > 1) {
-    const more = t("Show the rest (") + (items.length - 1) + ")";
-    const tg = pbtn(more, "chevron-down", () => {
-      const open = rest.classList.toggle("hidden") === false;
-      tg.textContent = open ? t("Collapse") : more; tg.dataset.ic = open ? "chevron-up" : "chevron-down";
-    }, "ed-more");
-    sec.append(rest, tg);
-  }
+  if (jobs.childElementCount) sec.append(jobs);
+  if (d.items.length) sec.append(shortList(d.items, (it) => {
+    const size = it.ratio >= 85 ? t("small edit") : it.ratio >= 60 ? t("noticeable edit") : t("rewritten");
+    return foldRow(it.question || t("No question text"), it.project + " · " + fmtWhen(it.t), [el("span", "pm-badge" + (it.ratio < 60 ? " gold" : ""), size)], (body) => {
+      const was = wordDiff(it.original, it.final), now = was.cloneNode(true), plain = !was.classList.contains("diff");
+      if (plain) was.textContent = it.original; else { was.querySelectorAll("ins").forEach((x) => x.remove()); now.querySelectorAll("del").forEach((x) => x.remove()); }
+      const cols = twoCols(t("The bot wrote"), was, t("You sent"), now), tr = el("div");
+      const b = pbtn(t("Translate"), "languages", async () => {
+        b.disabled = true; b.textContent = t("Translating…");
+        try { const [x, y] = await Promise.all([translated(it.original), translated(it.final)]); tr.replaceChildren(twoCols(t("The bot wrote, translated"), document.createTextNode(x), t("You sent, translated"), document.createTextNode(y))); b.remove(); }
+        catch (e) { toast(e.message, { kind: "warn" }); b.disabled = false; b.textContent = t("Translate"); }
+      });
+      body.append(cols, tr, b);
+    }, "edits");
+  }));
   body.append(sec);
 }
 
-// ---------- Outdated answers ----------
+// ---------- Saved replies to re-check ----------
 async function loadStalePane() {
   const body = $("st-body");
   let d;
   try { d = await api("GET", "/api/stale"); } catch (e) { body.replaceChildren(el("div", "notice err", e.message)); return; }
   body.replaceChildren();
-  const sec = psec(t("Outdated answers in the cache"), t("When you change the knowledge base or templates, the site itself finds saved answers close in meaning to the changed articles. The check uses ready vectors and does not call the model. A deep check on the button costs a fraction of a cent."));
-  const bar = el("div", "stale-bar");
-  bar.append(el("span", "prow-sub", d.scanned ? t("Last check: ") + fmtWhen(d.scanned) : t("The check has not been run yet.")));
-  bar.append(pbtn(t("Check now"), "refresh", async (e) => {
-    const b = e.currentTarget; b.disabled = true;
-    try { const r = await api("POST", "/api/stale/scan", {}); toast(r.baseline ? t("Remembered the current knowledge base, I will compare against it from now on") : r.changed ? t("Changed articles: ") + r.changed + t(", answers flagged: ") + r.flagged : t("No changes in the knowledge base"), { kind: "ok", target: { settings: "stale" } }); }
-    catch (x) { toast(x.message, { kind: "warn" }); }
+  const sec = psec(t("Saved replies worth re-checking"), t("You changed an article or a template, but the saved reply to a similar question stayed the same. It is not necessarily wrong: the bot can compare them and say whether they differ."));
+  const bar = el("div", "stale-bar"), VERDICT = { ok: [t("no differences"), "ok"], unsure: [t("take a look"), "gold"], conflict: [t("outdated"), "bad"] };
+  const flags = d.flags, left = flags.filter((f) => !f.check), good = flags.filter((f) => f.check && f.check.verdict === "ok");
+  const check = async (f) => { const r = await api("POST", "/api/stale/" + f.id + "/check", {}); if (r.usage) renderUsage(r.usage); f.check = r; return r; };
+  const drop = (f) => api("POST", "/api/stale/" + f.id + "/dismiss", {});
+  if (left.length) bar.append(pbtn(t("Check all (") + left.length + ")", "sparkles", async (e) => {
+    const b = e.currentTarget; b.disabled = true; let n = 0, bad = "";
+    for (const f of left) { b.textContent = t("Checking ") + (++n) + t(" of ") + left.length + "…"; try { await check(f); } catch (x) { bad = x.message; } }
+    if (bad) toast(t("Some replies could not be checked: ") + bad, { kind: "warn" });
     loadStalePane();
   }, "primary"));
+  if (good.length) bar.append(pbtn(t("Remove the correct ones (") + good.length + ")", "check", async (e) => {
+    e.currentTarget.disabled = true;
+    try { for (const f of good) await drop(f); toast(t("Removed from the list: ") + good.length + t(". The replies themselves are kept"), { kind: "ok" }); } catch (x) { toast(x.message, { kind: "warn" }); }
+    loadStalePane();
+  }, left.length ? "" : "primary"));
+  bar.append(pbtn(t("Look for new ones"), "refresh", async (e) => {
+    e.currentTarget.disabled = true;
+    try { const r = await api("POST", "/api/stale/scan", {}); toast(r.baseline ? t("The knowledge base is remembered, further changes are compared with it") : r.changed ? t("Changed articles: ") + r.changed + t(", new replies in the list: ") + r.flagged : t("No changes in the knowledge base"), { kind: "ok", target: { settings: "stale" } }); }
+    catch (x) { toast(x.message, { kind: "warn" }); }
+    loadStalePane();
+  }));
   sec.append(bar);
-  if (!d.flags.length) sec.append(el("div", "pempty", t("No flagged answers.")));
-  for (const f of d.flags) {
-    const row = el("div", "prow"), main = el("div", "prow-main"), res = el("div", "prow-sub");
-    main.append(el("div", "prow-title", f.question), el("div", "prow-sub", f.answer.slice(0, 300) + (f.answer.length > 300 ? "…" : "")),
-                el("div", "prow-sub", t("Related to articles: ") + f.related.map((r) => r.title + " (" + r.score + "%)").join("; ")), res);
-    const show = (c) => { res.textContent = c ? (c.verdict === "conflict" ? t("Contradicts: ") : c.verdict === "unsure" ? t("Not sure: ") : t("All fine. ")) + (c.reason || "") : ""; };
-    show(f.check);
-    const act = el("div", "prow-tags");
-    act.append(
-      pbtn(t("Still valid"), "check", async (ev) => {
-        const b = ev.currentTarget; b.disabled = true;
-        try {
-          await api("POST", "/api/stale/" + f.id + "/dismiss", {});
-          row.classList.add("st-gone"); setTimeout(loadStalePane, 220);
-          toast(t("The answer is marked as valid and removed from the list"), { kind: "ok" });
-        } catch (e) { b.disabled = false; toast(t("Could not mark: ") + e.message, { kind: "warn" }); }
-      }),
-      pbtn(t("Check deeper"), "sparkles", async (e) => {
-        const b = e.currentTarget; b.disabled = true; b.textContent = t("Comparing…");
-        try { const r = await api("POST", "/api/stale/" + f.id + "/check", {}); if (r.usage) renderUsage(r.usage); show(r); }
-        catch (x) { toast(x.message, { kind: "warn" }); }
-        b.disabled = false; b.textContent = t("Check deeper");
-      }),
-      pbtn(t("Delete from cache"), "trash", async () => { if (!confirm(t("Delete the saved answer from the cache?"))) return; await api("DELETE", "/api/cache/" + f.entry_id); await api("POST", "/api/stale/" + f.id + "/dismiss", {}); loadStalePane(); }, "danger"));
-    main.append(act); row.append(main); row.style.alignItems = "flex-start"; sec.append(row);
-  }
+  if (!flags.length) sec.append(el("div", "pempty", t("All good: nothing to re-check.")));
+  const order = { conflict: 0, unsure: 1, ok: 3 }, rank = (f) => f.check ? order[f.check.verdict] : 2;
+  if (flags.length) sec.append(shortList([...flags].sort((a, b) => rank(a) - rank(b)), (f) => {
+    const badge = el("span", "pm-badge"), mark = () => { const v = f.check ? VERDICT[f.check.verdict] : [t("not checked"), ""]; badge.textContent = v[0]; badge.className = "pm-badge " + v[1]; };
+    mark();
+    const top = f.related[0], what = "\u201c" + top.title + "\u201d";
+    return foldRow(f.question, t("Changed ") + fmtWhen(f.t) + ": " + what, [badge], (body, h, row) => {
+      const why = el("div", "fold-why"), say = () => { why.textContent = f.check && f.check.reason ? t("What the bot found: ") + f.check.reason : ""; why.classList.toggle("hidden", !why.textContent); };
+      const ans = el("div", "", f.answer), src = el("div", "", f.source || t("This article was changed again or deleted later."));
+      const q = el("div", "prow-sub"), note = el("div", "prow-sub", t("Translating…"));
+      const cols = twoCols(t("Saved reply"), ans, t("In the knowledge base now"), src); let ru = null, isRu = false;
+      const swap = pbtn(t("Show the translation"), "languages", () => { if (!ru) return load(false); isRu = !isRu; put(); });
+      const put = () => { ans.textContent = isRu ? ru[1] : f.answer; if (f.source) src.textContent = isRu ? ru[2] : f.source; q.textContent = isRu ? t("Client question: ") + ru[0] : ""; swap.textContent = isRu ? t("Show the original") : t("Show the translation"); };
+      const load = async (auto) => {
+        swap.disabled = true; if (!note.isConnected) cols.before(note);
+        try { ru = await Promise.all([f.question, f.answer, (I18N.lang === "ru" && f.source_ru) || f.source].map((x) => (auto || I18N.lang === "ru") && !foreign(x) ? x : translated(x))); isRu = true; put(); note.remove(); }
+        catch (e) { note.textContent = t("Could not translate: ") + e.message; }
+        swap.disabled = false;
+      };
+      const act = el("div", "prow-tags");
+      act.append(
+        pbtn(t("The reply is correct"), "check", async (ev) => {
+          const b = ev.currentTarget; b.disabled = true;
+          try { await drop(f); row.classList.add("st-gone"); setTimeout(loadStalePane, 220); toast(t("Removed from the list, the reply is kept"), { kind: "ok" }); }
+          catch (e) { b.disabled = false; toast(t("Failed: ") + e.message, { kind: "warn" }); }
+        }),
+        pbtn(t("Compare"), "sparkles", async (e) => {
+          const b = e.currentTarget; b.disabled = true; b.textContent = t("Comparing…");
+          try { await check(f); mark(); say(); if (!f.check.reason) toast(t("No differences"), { kind: "ok" }); } catch (x) { toast(x.message, { kind: "warn" }); }
+          b.disabled = false; b.textContent = t("Compare");
+        }), swap,
+        pbtn(t("Delete the reply"), "trash", async () => {
+          if (!confirm(t("Delete this saved reply? The bot will no longer use it."))) return;
+          try { await api("DELETE", "/api/cache/" + f.entry_id); await drop(f); } catch (x) { toast(x.message, { kind: "warn" }); }
+          loadStalePane();
+        }, "danger"));
+      say(); body.append(why, q, cols, act); if (foreign(f.answer)) load(true);      // the operator's language differs from the reply: translate at once
+    }, "stale");
+  }));
+  if (d.scanned) sec.append(el("div", "prow-sub", t("Last search: ") + fmtWhen(d.scanned)));
   body.append(sec);
 }
 
@@ -3856,6 +3954,26 @@ async function loadReportPane() {
   meta.append(chips);
   if (t.projects.length) { const pr = el("div", "prow-tags"); for (const p of t.projects) pr.append(el("span", "pm-badge", p.project + " · " + p.count)); meta.append(pr); }
   body.append(meta);
+
+  if ((d.missing || []).length) {
+    const miss = psec(I18N.t("What the knowledge base lacks"), I18N.t("Facts the model needed for a reply but did not find. Write a fact once and it will be used in all similar replies."));
+    for (const it of d.missing) {
+      const row = el("div", "prow vertical"), main = el("div", "prow-main"), form = el("div", "gap-form hidden"), ta = el("textarea"), acts = el("div", "prow-acts"), btns = el("div", "prow-tags");
+      main.append(el("div", "prow-title", it.text), el("div", "prow-sub", it.project + " · " + I18N.t("times needed: ") + it.count + " · " + fmtWhen(it.t)), el("div", "prow-sub", I18N.t("Client question: ") + it.question.slice(0, 200)));
+      ta.rows = 3; ta.maxLength = 380; ta.placeholder = I18N.t("The fact as it is");
+      const save = (whole) => async () => {
+        btns.querySelectorAll("button").forEach((b) => (b.disabled = true));
+        try { const r = await api("POST", "/api/report/missing/" + it.id + "/fact", { text: ta.value, whole_group: whole }); if (r.usage) renderUsage(r.usage); toast(I18N.t("Fact saved"), { kind: "ok", target: { settings: "feedback" } }); loadReportPane(); }
+        catch (e) { toast(e.message, { kind: "warn" }); btns.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+      };
+      btns.append(pbtn(I18N.t("Remember for ") + it.project, "check", save(false), "primary"), pbtn(I18N.t("For the whole group"), "check", save(true)));
+      form.append(ta, btns);
+      acts.append(pbtn(I18N.t("Write the fact"), "pencil", () => { form.classList.toggle("hidden"); ta.focus(); }),
+                  pbtn(I18N.t("Not needed"), "x", async () => { await api("POST", "/api/report/missing/" + it.id + "/close", {}); loadReportPane(); }));
+      row.append(main, acts, form); miss.append(row);
+    }
+    body.append(miss);
+  }
 
   const g = d.gaps, gaps = psec(I18N.t("Unanswered questions (the model wrote \u201c{mark}\u201d)", { mark: "NO_ANSWER" }), g.items.length ? I18N.t("Add an answer: it will be saved to the cache, and next time the model will take it into account.") : I18N.t("There are no such questions in the period."));
   if (g.groups.length > 1) { const gr = el("div", "prow-tags"); for (const x of g.groups) gr.append(el("span", "pm-badge", x.title + " · " + x.count)); gaps.append(gr); }

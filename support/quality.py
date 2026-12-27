@@ -152,7 +152,8 @@ def _ask_json(prompt, max_tokens, lang=None):
 JUDGE = ("You grade a support chatbot reply against the operator's expectations. "
          "MUST items: each must be clearly present in the reply (same meaning, any language or wording). "
          "MUST NOT items: none may be present. Judge the meaning, be fair and literal, do not invent requirements. "
-         "Return ONLY JSON: {\"missing\": [MUST items not present], \"violated\": [MUST NOT items present], \"note\": \"one short sentence in {language}\"}.")
+         "Decide first, then list: write the note, and put an item into a list only if the note says it is really missing or present. "
+         "Return ONLY JSON with the keys in this order: {\"note\": \"one short sentence in {language}\", \"missing\": [MUST items not present], \"violated\": [MUST NOT items present]}.")
 
 
 def _judge(case, answer, lang=None):

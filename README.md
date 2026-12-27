@@ -28,6 +28,8 @@ The interface is available in **English and Russian**. Switch it under *Settings
 
 ### 2. Gets better with use
 - **Learning from ratings.** "Rate reply" turns an operator's remark into a rule (`rules/learned.md`) for the next replies.
+- **Grounds of a reply.** Under the question the operator sees the facts the reply stands on, with quotes checked by code, the model's own conclusions and what the knowledge base lacks.
+- **Knowledge gaps.** Facts the model lacked are collected in Reports: write one once and it is used in similar replies, for one product or the whole group.
 - **Reply checks.** Filters remove invented links, "we'll pass it to the developers" promises and redundant greetings, and watch language and length.
 - **Answer cache.** A saved good reply is returned instantly for a similar question: no model call, no cost.
 - **Provider failover.** An error, a timeout or a broken answer is retried at another OpenRouter provider and the operator sees a notification. Models, prices and availability come live from OpenRouter.
@@ -181,6 +183,7 @@ The knowledge-base index is rebuilt automatically when files change.
 
    The unchanging part comes first so the provider's prompt cache works.
 5. **Reply.** The model streams its answer. If the sources have no answer, it returns the `NO_ANSWER` marker and the operator writes the reply themselves.
+   Before the reply the model writes a hidden block: quotes from the sources, conclusions and gaps. The code cuts it out, checks the quotes and shows the result to the operator only (`GROUNDS` in `config.py`).
 6. **Checks.** Links, numbers, button names and menu paths in the draft are compared with the sources by code. The model rereads the draft only if something is missing there, there is an operator note, or the customer reports losses or complains. Filters then clean the reply and shorten it to the chat limit when needed.
 
 </details>

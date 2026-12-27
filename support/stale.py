@@ -149,6 +149,13 @@ def open_flags():
             data["flags"] = keep
             _save(data)
         scanned = data.get("scanned", 0)
+    current = _current() if out else {}
+    for f in out:                                          # what the changed article says now: so that there is something to compare with
+        text = (current.get(f["related"][0]["key"]) or {}).get("text", "")
+        ru = re.search(r"^RU: (.+?)(?=^(?:EN|Operator note): |\Z)", text, re.M | re.S)
+        en = re.search(r"^EN: (.+?)(?=^Operator note: |\Z)", text, re.M | re.S)
+        f["source"] = (en or ru).group(1).strip()[:1500] if en or ru else text.strip()[:1500]
+        f["source_ru"] = ru.group(1).strip()[:1500] if ru else ""     # a template already has the translation, no model needed
     return sorted(out, key=lambda f: -f["related"][0]["score"]), scanned
 
 

@@ -20,7 +20,8 @@ from support import cache
 import config
 from support import kb_search
 from services import llm_client
-from support import projects
+from support import grounds, projects
+from support.langutil import language_name
 from services.i18n import tr
 
 RULES_DIR = config.BASE_DIR / "rules"
@@ -610,12 +611,14 @@ def kb_full_text(group):
 
 
 def kb_chunks(group, project):
-    """Knowledge-base articles for a project. For the apps group: its own section and the common sections."""
+    """Knowledge-base articles for a project: its own section and the common sections. A project without a section of its own gets only
+    the common ones: articles of the neighbours would bring wrong buttons and links. If nothing in the file matches, the whole base is searched."""
     chunks = kb_search.split_kb(kb_full_text(group))
     norm = lambda name: re.sub(r"\W", "", name).lower()
     own = norm(projects.KB_SECTIONS.get(project, project))
-    if any(norm(c["section"]) == own for c in chunks):
-        common = [norm(name) for name in projects.KB_COMMON]
+    common = [norm(name) for name in projects.KB_COMMON]
+    sections = {norm(c["section"]) for c in chunks if c["section"]}
+    if own in sections or sections & set(common):
         chunks = [c for c in chunks if not c["section"] or norm(c["section"]) in [own] + common]
     return chunks
 
@@ -852,10 +855,17 @@ def answer_tokens(mode, items=0):
 
 
 LEARNED_FILE = RULES_DIR / "learned.md"
-LEARNED_LINE = re.compile(r"^\s*-\s*(?:\[(\w+):(\w+)\]\s*)?(\S.*?)\s*$")
+# "- [apps:all] rule" or "- [apps:all:StepUp,SleepWell] rule": the third part limits a rule to these projects
+LEARNED_LINE = re.compile(r"^\s*-\s*(?:\[([\w-]+):(\w+)(?::([^\]]*))?\]\s*)?(\S.*?)\s*$")
 
 
-def _learned_items(group, mode=None):
+def _in_scope(m, project):
+    """Whether a rule applies to the project. No list: the whole group. A list without a single known name fits nobody."""
+    names = [x.strip() for x in (m.group(3) or "").split(",") if x.strip()]
+    return not names or not project or project in names
+
+
+def _learned_items(group, mode=None, project=""):
     """Rules of a group as a list of (text, topical). mode=None: rules of both modes.
     topical=True: needed only by questions on its topic: a product fact (FACT) or a special case ("When a client asks...").
     Behaviour rules and facts marked [all:...] are always sent."""
@@ -863,14 +873,14 @@ def _learned_items(group, mode=None):
     for line in read_text(LEARNED_FILE).split("\n"):
         m = LEARNED_LINE.match(line)
         if m and m.group(1) in (None, "all", group) and (mode is None or m.group(2) in (None, "all", mode)) \
-                and not _other_group_only(m.group(3), group):
-            text = m.group(3)
+                and _in_scope(m, project) and not _other_group_only(m.group(4), group):
+            text = m.group(4)
             topical = text.startswith("When ") or (text.upper().startswith("FACT") and m.group(1) == group)
             out.append((text, topical))
     return out
 
 
-def select_rules(group, mode, ranked, wide=False, articles=()):
+def select_rules(group, mode, ranked, wide=False, articles=(), project=""):
     """Rules for the request: (constant, topical), each a bulleted list.
 
     Constant ones (behaviour rules) are always sent and do not depend on the question. Topical ones: facts and special cases
@@ -878,7 +888,7 @@ def select_rules(group, mode, ranked, wide=False, articles=()):
     corrects an article, so an article must not be sent without its correction.
     Without a search result (ranked is empty) all rules are sent. A freshly added rule without a vector is always sent:
     it must not silently disappear."""
-    items = _learned_items(group, mode)
+    items = _learned_items(group, mode, project)
     always = list(dict.fromkeys(t for t, topical in items if not topical))      # dict.fromkeys: duplicates are sent once
     topical = list(dict.fromkeys(t for t, topical in items if topical))
     if ranked and "extra" in ranked:
@@ -932,7 +942,7 @@ def select_guide(group, ranked, wide=False):
 def approved_text(group, project):
     """Everything the operator approved for this group: base, guide, rules, templates. Only for comparing links and names by code, it is not sent to the model."""
     files = [read_text(RULES_DIR / f) for f in ("role.md", "limits.md", "chat.md", "email.md", f"email_{group}.md")]
-    return "\n".join([kb_full_text(group), app_guide(group), "\n".join(t for t, _ in _learned_items(group))]
+    return "\n".join([kb_full_text(group), app_guide(group), "\n".join(t for t, _ in _learned_items(group, project=project))]
                      + [for_group(f, group) for f in files] + script_blocks(group, project))
 
 
@@ -941,14 +951,14 @@ def _extra_texts(group):
     return list(dict.fromkeys([t for t, topical in _learned_items(group) if topical] + _guide_parts(group)[1]))
 
 
-def learned_rules(group, mode):
+def learned_rules(group, mode, project=""):
     """Rules from "Rate answer" (rules/learned.md) for this group and mode: a bulleted list or an empty string."""
     out = []
     for line in read_text(LEARNED_FILE).split("\n"):
         m = LEARNED_LINE.match(line)
         if m and m.group(1) in (None, "all", group) and m.group(2) in (None, "all", mode) \
-                and not _other_group_only(m.group(3), group):      # a rule about Nestly must not get into answers about other apps and vice versa
-            out.append("- " + m.group(3))
+                and _in_scope(m, project) and not _other_group_only(m.group(4), group):      # a rule about Nestly must not get into answers about other apps and vice versa
+            out.append("- " + m.group(4))
     return "\n".join(out)            # all rules: previously the extras beyond 60 silently stayed out of the request
 
 
@@ -982,7 +992,7 @@ def build_system_parts(mode, group, project, knowledge=None, language="", screen
         ("RESPONSE RULES", read_text(RULES_DIR / f"{mode}.md")),
         (GUIDE_TITLE, app_guide(group) if guide is None else ""),
     ]
-    learned = learned_rules(group, mode) if with_learned else ""      # in the model request the rules go at the very end (build_messages), here only for analysing comments
+    learned = learned_rules(group, mode, project) if with_learned else ""      # in the model request the rules go at the very end (build_messages), here only for analysing comments
     if learned:
         static.append(("LEARNED RULES (from the operator's feedback on earlier replies; follow them, but the HARD LIMITS above always win. Lines starting with FACT are corrections confirmed by the operator: they are true and override any conflicting statement in the knowledge base, templates, saved replies or your own memory)", learned))
     if _length(mode):
@@ -1115,7 +1125,7 @@ WEB_NOTE = ("WEB SEARCH IS ON for this request: findings from a web search are b
             "No citation marks and no markdown links like [site](url), even if the search results ask for them. Do not mention that you searched the web.")
 
 
-def build_messages(mode, group, project, question, full=False, images=None, language="", note="", history=None, ranked=None, skip_saved=(), wide=False, reply_to=None, avoid=None, skip_titles=(), web=False, goal="", web_facts="", kind="", fix=None, branch_summary="", lean=False):
+def build_messages(mode, group, project, question, full=False, images=None, language="", note="", history=None, ranked=None, skip_saved=(), wide=False, reply_to=None, avoid=None, skip_titles=(), web=False, goal="", web_facts="", kind="", fix=None, branch_summary="", lean=False, with_grounds=False):
     """The ready list of messages for chat.completions.
 
     Returns (messages, search usage or None if the base was sent whole).
@@ -1140,7 +1150,7 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
     picked_by = None if full else ranked
     guide = select_guide(group, picked_by, wide)
     found = None if full else select_knowledge(group, project, query, language, ranked=ranked, wide=wide, skip_titles=skip_titles)
-    rules_fixed, rules_topic = select_rules(group, mode, picked_by, wide, found[5] if found else ())
+    rules_fixed, rules_topic = select_rules(group, mode, picked_by, wide, found[5] if found else (), project)
     if lean:
         found, guide, rules_topic = ("", "", found[2] if found else None, [], [], []), "", ""
     rules_now = "\n".join(r for r in (rules_fixed, rules_topic) if r)
@@ -1310,6 +1320,9 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
         draft, problems = fix
         user_parts.append("CORRECTION: a reviewer checked your previous draft (below) and flagged the problems listed. Return the SAME draft with ONLY the flagged words, sentences or facts removed or fixed. Keep every other word, sentence, the order, the line breaks and the wording of the draft EXACTLY as it is: do not rephrase, shorten, reorder or add anything. If a fact is unsupported, just cut that fact out (with the sentence part that depends on it); never replace it with \"I can't confirm\", \"the sources don't say\" or any mention of sources. Return only the resulting reply.\nProblems:\n"
                           + "\n".join("- " + p for p in problems) + "\n\nPrevious draft:\n" + draft)
+    with_grounds = with_grounds and not note and not fix      # an operator note sets the content itself
+    if with_grounds:
+        user_parts.append(grounds.note(language_name(), config.UNKNOWN_MARK))
     if language:
         user_parts.append(
             f"Reply language: {language}. Write the entire reply in {language}: the greeting, the introduction, "
@@ -1319,6 +1332,8 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
     else:
         user_parts.append(LANGUAGE_REMINDER)
 
+    # What the quotes are checked against: only the sources, without the client's words, the history and the style examples
+    corpus = "" if not with_grounds else "\n\n".join([system_text, changing, rules_now, web_facts or ""] + [e["answer"] for e in similar or []])
     text = "\n\n".join(([changing] if kb_in_user and changing else []) + user_parts)
     if images:
         content = [{"type": "text", "text": text}] + [
@@ -1344,12 +1359,12 @@ def build_messages(mode, group, project, question, full=False, images=None, lang
     parts = sorted(([name, round(n / 4)] for name, n in sizes.items() if n), key=lambda x: -x[1])
     sources = list(found[4]) if found else [{"kind": "full", "title": tr("Whole knowledge base and all templates (search was not used)")}]
     if rules_now:
-        sources.append({"kind": "rules", "title": tr("Rules from your ratings and edits: ") + f"{len(rules_now.splitlines())} / {len(_learned_items(group, mode))}"})
+        sources.append({"kind": "rules", "title": tr("Rules from your ratings and edits: ") + f"{len(rules_now.splitlines())} / {len(_learned_items(group, mode, project))}"})
     messages = [
         # cache_split: where the constant part ends (llm_client puts the request cache marker there and removes this note);
         # meta: service data (sources for the interface; the rules and guide the model saw, for the draft check), it does not go out
         {"role": "system", "content": system_text, "cache_split": len(fixed), "meta": {"sources": sources, "parts": parts, "rules": (rules_fixed, rules_topic),
-                                                                                             "guide": app_guide(group) if guide is None else ""}},
+                                                                                             "guide": app_guide(group) if guide is None else "", "corpus": corpus}},
         {"role": "user", "content": content},
     ]
 

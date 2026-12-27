@@ -167,6 +167,10 @@ TELEGRAM_ALLOWED_IDS = (8645725153,)
 HOST = "127.0.0.1"           # localhost only
 PORT = 5050
 
+# Grounds of an answer: before the reply the model privately names the facts with quotes, its conclusions and what the knowledge base
+# does not contain; the code checks the quotes. The client never sees this block. False: replies go without it.
+GROUNDS = True
+
 # What the model must answer when the knowledge base has no answer.
 # Marker string kept in Russian on purpose: existing rules, saved data and detection rely on it.
 UNKNOWN_MARK = "NO_ANSWER"

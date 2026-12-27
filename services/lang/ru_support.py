@@ -280,4 +280,10 @@ RU = {
     "A rule about the Pebble Labs apps is set as \"{scope}\": it may get into answers about Nestly.": "Правило про приложения Pebble Labs стоит как «{scope}»: оно может попасть в ответы по Nestly.",
     "The rule is set as \"all projects\" but belongs only to the group \"{scope}\".": "Правило стоит как «все проекты», но относится только к группе «{scope}».",
     "The knowledge base changed: saved answers that may be outdated: {n}": "Изменилась база знаний: сохранённых ответов, которые могли устареть: {n}",
+    "Quote not found in the sources: \"{q}\"": "Цитаты нет в источниках: «{q}»",
+    "Conclusion without confirmed grounds: \"{text}\"": "Вывод без подтверждённых оснований: «{text}»",
+    "Describe the fact in more detail.": "Напишите факт подробнее.",
+    "One fact at a time: keep it within 380 characters.": "Один факт за раз: уложитесь в 380 знаков.",
+    "The fact was not saved: the translation failed. Try again.": "Факт не записан: перевод не удался. Попробуйте ещё раз.",
+    "This gap is already closed. Refresh the list.": "Этот пробел уже закрыт. Обновите список.",
 }
